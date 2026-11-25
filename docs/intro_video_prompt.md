@@ -98,12 +98,24 @@ soft haze, dark navy background, low contrast, locked camera, seamless 10 second
 - [ ] Licence: the tool's plan allows use in a published app / paper; note the tool and version for the paper
       ("background video generated with <tool>, <date>").
 
-## Unity plan (when the clip exists)
+## Unity (written 2026-11-25, branch b40-intro-video; not compiled, not tested)
 
-- Put the file in `Assets/StreamingAssets/` (or `Resources`), as `intro_background.mp4`.
-- `StartAmbience` gets an optional background: a `VideoPlayer` (render to texture, looping, no audio) on a large
-  inward-facing sphere / curved quad about 30 m away, with a dark vignette material, fading in and out with
-  `Wanted` / `Progress` like the rest. Off in Reduce motion (still first frame) and in the Desktop condition if it
-  costs frames; `useBackgroundVideo` field to turn it off.
-- Quest: H.265 hardware decode, check frame time in PerfMonitor with the video on and off.
-- Keep it behind the scene dimming: scale its brightness with `dimLevel`.
+The video is a **window in the skybox**, not a screen and not a sphere: a flat 16:9 clip stretched over a 360 degree
+skybox would be distorted, so `Assets/Shaders/SkyVideo.shader` shows it in a limited field of view
+(`videoFieldOfView`, default 120 x 68 degrees) in front of the user when the start screen opens; the edges fade to
+black over `videoEdgeSoftness` degrees and the rest of the sky is black.
+
+- Put the file in `Assets/StreamingAssets/` as `intro_background.mp4` (name: `backgroundVideo`). Without the file
+  nothing changes (no video, no error).
+- `StartAmbience` (`useBackgroundVideo`): while the start screen is up the scene's skybox is replaced by the video
+  window, fading in and out with the rest of the start screen (it needs `dimScene` on); at the end the original
+  skybox comes back. `videoBrightness` (0.8) sets how bright it is.
+- Reduce motion: the video stands still on one frame.
+- The video plays into a 1920 x 1080 render texture (`VideoPlayer`, no sound). A 4K file is fine, it is scaled down.
+- Test on Windows first: is the picture the right way up (if it is upside down or mirrored, tell me), is it dark
+  enough that the aircraft and trails stand out, does it fade out cleanly into the scene?
+- Quest: StreamingAssets is inside the APK there. `VideoPlayer` often plays it from the `jar:file` path but this is
+  not verified here; if it fails the Console says `StartAmbience: background video failed`, and the fix is to import the
+  clip as a `VideoClip` asset instead. Check frame time with PerfMonitor with the video on and off (B22 / B39).
+- Brightness and the end of the fade: the sky goes back to the scene's own skybox when the start screen closes; if that
+  one is much brighter than the video's dark sky there may be a visible step, tell me and I add a cross-fade.

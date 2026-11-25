@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
+using UnityEngine.Video;
 
 /// <summary>
 /// The start screen's surroundings (intro / loading screen): the scene is a little dim and aircraft fly
@@ -70,6 +72,22 @@ public class StartAmbience : MonoBehaviour
     public float introSeconds = 7f;
     [Tooltip("Sides of the fuselage (more = rounder, more triangles).")]
     public int planeDetail = 20;
+
+    [Header("Background video (B40)")]
+    [Tooltip("A slow looping video in the sky behind the aircraft (the skybox is swapped while the start screen is up). " +
+             "Only used when the file below exists; with Dim scene off it is not shown.")]
+    public bool useBackgroundVideo = true;
+    [Tooltip("File in StreamingAssets (MP4, H.265 / H.264, no sound needed). See docs/intro_video_prompt.md.")]
+    public string backgroundVideo = "intro_background.mp4";
+    [Tooltip("The video fills this part of the sky (degrees wide, high), in front of the user when the screen opens; outside it is black.")]
+    public Vector2 videoFieldOfView = new Vector2(120f, 68f);
+    [Tooltip("Degrees the window sits above the horizon.")]
+    public float videoPitch = 4f;
+    [Tooltip("Degrees over which the edges of the window fade to black.")]
+    public float videoEdgeSoftness = 18f;
+    [Range(0f, 1.5f)]
+    [Tooltip("Brightness of the video (it fades in and out with the rest of the start screen).")]
+    public float videoBrightness = 0.8f;
 
     [Header("Motion")]
     [Tooltip("Turning speed (deg/s) of the shell. 0 = it stands still (turning it around the head feels like vertigo).")]
@@ -143,6 +161,11 @@ public class StartAmbience : MonoBehaviour
     private float[] lightIntensity;
     private float ambientIntensity, reflectionIntensity;
     private Material skyOriginal, skyDimmed;
+    // Background video (B40).
+    private VideoPlayer videoPlayer;
+    private RenderTexture videoTexture;
+    private Material videoSky;
+    private bool videoReady, videoFailed;
     private bool dimmed;
     private float dimAmount;
 
@@ -170,6 +193,7 @@ public class StartAmbience : MonoBehaviour
             visible = Mathf.MoveTowards(visible, 0f, dt / Mathf.Max(0.05f, fadeOutSeconds));
         }
         ApplyDim(visible);
+        UpdateVideo(reduce);
         if (visible <= 0f && !Wanted)
         {
             SetShown(false);
@@ -715,6 +739,7 @@ public class StartAmbience : MonoBehaviour
             if (skyDimmed.HasProperty("_Exposure")) skyDimmed.SetFloat("_Exposure", skyOriginal.GetFloat("_Exposure") * k);
             else if (skyDimmed.HasProperty("_Tint")) skyDimmed.SetColor("_Tint", skyOriginal.GetColor("_Tint") * k);
         }
+        if (videoSky != null && videoReady) videoSky.SetFloat("_Brightness", videoBrightness * Mathf.SmoothStep(0f, 1f, amount));
     }
 
     private void CaptureDim()
@@ -732,6 +757,7 @@ public class StartAmbience : MonoBehaviour
             skyDimmed = new Material(skyOriginal) { name = "Start Ambience Sky (runtime)" };
             RenderSettings.skybox = skyDimmed;
         }
+        StartVideo();
     }
 
     private void RestoreDim()
@@ -743,6 +769,7 @@ public class StartAmbience : MonoBehaviour
         }
         RenderSettings.ambientIntensity = ambientIntensity;
         RenderSettings.reflectionIntensity = reflectionIntensity;
+        StopVideo(); // before the skybox goes back: it may be the one in use
         if (skyDimmed != null)
         {
             RenderSettings.skybox = skyOriginal;
@@ -750,6 +777,95 @@ public class StartAmbience : MonoBehaviour
             skyDimmed = null;
         }
         lights = null;
+    }
+
+    // ---- Background video (B40) ------------------------------------------------------
+
+    /// <summary>
+    /// Prepares the video; the sky is swapped for the video window once it is ready (OnVideoPrepared). Nothing
+    /// changes when the file is missing or fails (no video, the start screen is as before).
+    /// </summary>
+    private void StartVideo()
+    {
+        if (!useBackgroundVideo || videoFailed || videoPlayer != null || string.IsNullOrEmpty(backgroundVideo)) return;
+        string path = Path.Combine(Application.streamingAssetsPath, backgroundVideo);
+#if !UNITY_ANDROID || UNITY_EDITOR
+        if (!File.Exists(path)) { videoFailed = true; return; }
+#endif
+        Shader shader = Shader.Find("FlightlyVR/SkyVideo");
+        if (shader == null)
+        {
+            videoFailed = true;
+            Debug.LogWarning("StartAmbience: shader FlightlyVR/SkyVideo not found; no background video.");
+            return;
+        }
+        videoTexture = new RenderTexture(1920, 1080, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "Start Ambience Video" };
+        videoSky = new Material(shader) { name = "Start Ambience Video Sky (runtime)" };
+        videoSky.SetTexture("_MainTex", videoTexture);
+        videoSky.SetVector("_Fov", new Vector4(videoFieldOfView.x, videoFieldOfView.y, 0f, 0f));
+        videoSky.SetFloat("_Pitch", videoPitch);
+        videoSky.SetFloat("_Soft", videoEdgeSoftness);
+        videoSky.SetFloat("_Brightness", 0f);
+        Camera cam = Camera.main;
+        videoSky.SetFloat("_Yaw", cam != null ? cam.transform.eulerAngles.y : 0f); // in front of the user now
+
+        var go = new GameObject("Start Ambience Video");
+        go.transform.SetParent(transform, false);
+        videoPlayer = go.AddComponent<VideoPlayer>();
+        videoPlayer.playOnAwake = false;
+        videoPlayer.source = VideoSource.Url;
+        videoPlayer.url = path;
+        videoPlayer.isLooping = true;
+        videoPlayer.skipOnDrop = true;
+        videoPlayer.audioOutputMode = VideoAudioOutputMode.None;
+        videoPlayer.renderMode = VideoRenderMode.RenderTexture;
+        videoPlayer.targetTexture = videoTexture;
+        videoPlayer.prepareCompleted += OnVideoPrepared;
+        videoPlayer.errorReceived += OnVideoError;
+        videoPlayer.Prepare();
+    }
+
+    private void OnVideoPrepared(VideoPlayer source)
+    {
+        if (videoSky == null) return;
+        if (!dimmed) { StopVideo(); return; } // the screen closed while it was preparing
+        source.Play();
+        videoReady = true;
+        RenderSettings.skybox = videoSky;
+        Debug.Log($"StartAmbience: background video {backgroundVideo} ({source.width} x {source.height}, {source.frameRate:F0} fps)");
+    }
+
+    private void OnVideoError(VideoPlayer source, string message)
+    {
+        Debug.LogWarning($"StartAmbience: background video failed ({message}); continuing without it.");
+        videoFailed = true;
+        if (dimmed && skyDimmed != null) RenderSettings.skybox = skyDimmed;
+        StopVideo();
+    }
+
+    /// <summary>Reduce motion: the video stands still on a frame; else it plays.</summary>
+    private void UpdateVideo(bool reduce)
+    {
+        if (videoPlayer == null || !videoReady) return;
+        if (reduce) { if (videoPlayer.isPlaying && videoPlayer.frame >= 1) videoPlayer.Pause(); }
+        else if (!videoPlayer.isPlaying) videoPlayer.Play();
+    }
+
+    private void StopVideo()
+    {
+        videoReady = false;
+        if (videoPlayer != null)
+        {
+            videoPlayer.prepareCompleted -= OnVideoPrepared;
+            videoPlayer.errorReceived -= OnVideoError;
+            videoPlayer.Stop();
+            Destroy(videoPlayer.gameObject);
+            videoPlayer = null;
+        }
+        // The skybox goes back to the original (RestoreDim) or the dimmed copy (OnVideoError) first.
+        if (RenderSettings.skybox == videoSky && videoSky != null) RenderSettings.skybox = skyDimmed != null ? skyDimmed : skyOriginal;
+        if (videoSky != null) { Destroy(videoSky); videoSky = null; }
+        if (videoTexture != null) { videoTexture.Release(); Destroy(videoTexture); videoTexture = null; }
     }
 
     private void OnDestroy()
