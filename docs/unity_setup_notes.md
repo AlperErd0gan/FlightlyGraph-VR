@@ -307,8 +307,9 @@ halo, routes at once. Tunables on the component (`haloScale`, `haloAlpha`, `wave
 
 Both live in `StartAmbience`, which `StartPanel` adds at runtime; no scene setup.
 
-- **Sound** (`introSound`, `introSoundVolume` 0.18): a quiet A-minor pad, generated at start (no audio file), looping
-  without a click, fading in with the start screen and out when the user starts. The Wit welcome is spoken over it,
+- **Sound** (`introSound`, `introSoundVolume` 0.18): `Assets/Resources/IntroPad.wav` (a quiet A-minor pad, 8 s, loops
+  without a click; replace it with any looping clip of the same name to change the sound; if the file is missing the same
+  pad is generated at start), fading in with the start screen and out when the user starts. The Wit welcome is spoken over it,
   so keep it low. It is in the head (not at a place).
 - **Video** (`useBackgroundVideo`): put `intro_background.mp4` into `Assets/StreamingAssets/`. A flat 16:9 clip is
   shown as a window in the skybox (`Assets/Shaders/SkyVideo.shader`, 120 x 68 degrees in front of the user, black

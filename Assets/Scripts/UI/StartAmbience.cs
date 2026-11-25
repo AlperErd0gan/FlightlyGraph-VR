@@ -884,13 +884,15 @@ public class StartAmbience : MonoBehaviour
     private const float PadSeconds = 8f;
     private Task<float[]> padTask;
     private AudioClip padClip;
+    private bool padIsAsset;   // loaded from Resources: not ours to destroy
     private AudioSource padSource;
     private float soundLevel;
 
     private void Start()
     {
         // The samples are computed off the main thread (a few million sine evaluations), the clip is made when they are there.
-        if (introSound) padTask = Task.Run(PadSamples);
+        // Resources/IntroPad (any looping clip) replaces the generated pad when it exists.
+        if (introSound && Resources.Load<AudioClip>("IntroPad") == null) padTask = Task.Run(PadSamples);
     }
 
     /// <summary>
@@ -931,11 +933,21 @@ public class StartAmbience : MonoBehaviour
         if (!introSound) { if (padSource != null && padSource.isPlaying) padSource.Stop(); return; }
         if (padClip == null)
         {
-            if (padTask == null || !padTask.IsCompleted) return;
-            if (padTask.IsFaulted) { padTask = null; introSound = false; return; }
-            padClip = AudioClip.Create("Start Ambience Pad", padTask.Result.Length, 1, PadRate, false);
-            padClip.SetData(padTask.Result, 0);
-            padTask = null;
+            AudioClip asset = Resources.Load<AudioClip>("IntroPad");
+            if (asset != null)
+            {
+                padClip = asset;
+                padIsAsset = true;
+                padTask = null;
+            }
+            else
+            {
+                if (padTask == null || !padTask.IsCompleted) return;
+                if (padTask.IsFaulted) { padTask = null; introSound = false; return; }
+                padClip = AudioClip.Create("Start Ambience Pad", padTask.Result.Length, 1, PadRate, false);
+                padClip.SetData(padTask.Result, 0);
+                padTask = null;
+            }
         }
         soundLevel = Mathf.MoveTowards(soundLevel, Wanted ? 1f : 0f, dt / Mathf.Max(0.05f, Wanted ? fadeInSeconds : fadeOutSeconds));
         if (soundLevel <= 0f)
@@ -959,7 +971,7 @@ public class StartAmbience : MonoBehaviour
 
     private void OnDestroy()
     {
-        if (padClip != null) Destroy(padClip);
+        if (padClip != null && !padIsAsset) Destroy(padClip);
         if (dimmed) RestoreDim();
         if (shell != null) Destroy(shell.gameObject);
         if (starMaterial != null) Destroy(starMaterial);
