@@ -114,6 +114,11 @@ public class GeoMapView : MonoBehaviour, IGraphLayout
     public bool hideOverlappingNames = true;
     [Tooltip("Space kept around each name (m).")]
     public float nameGap = 0.004f;
+    [Tooltip("The box a name takes is its measured text box times this (1 = exactly the text). A little above 1 keeps names " +
+             "apart even when the headset's view makes the text look a bit wider than it is.")]
+    public float nameBoxScale = 1.1f;
+    [Tooltip("Log every name that is kept or left out with its box (Console), to see which ones overlap in a test run.")]
+    public bool debugNames = false;
 
     [Header("Switch")]
     [Tooltip("Controller button that switches 3D layout <-> map (Input System path). Default: B. Empty = no controller button.")]
@@ -835,24 +840,35 @@ public class GeoMapView : MonoBehaviour, IGraphLayout
     private bool KeepName(TextMeshPro text, Vector2 at)
     {
         if (!hideOverlappingNames) return true;
-        Vector2 size = text.GetPreferredValues(text.text);
-        Vector2 pivot = text.rectTransform.pivot;
-        float boxHeight = text.rectTransform.sizeDelta.y;
-        Vector2 c = at * projection.metersPerDegree;
-        // The text is aligned to the pivot's side horizontally and centred vertically in its rect.
-        float left = c.x - pivot.x * size.x;
-        float middle = c.y + (0.5f - pivot.y) * boxHeight;
+        // The measured text box (after layout; includes the character spacing and the pivot), not the estimate
+        // GetPreferredValues gives before the mesh exists.
+        text.ForceMeshUpdate();
+        Bounds bounds = text.textBounds;
+        Vector2 size = bounds.size;
+        Vector2 centre = bounds.center;
+        if (size.x < 1e-5f || size.y < 1e-5f) // nothing measured (no glyphs yet): fall back to the estimate
+        {
+            size = text.GetPreferredValues(text.text);
+            Vector2 pivot = text.rectTransform.pivot;
+            centre = new Vector2((0.5f - pivot.x) * size.x, 0f);
+        }
+        size *= nameBoxScale;
+        Vector2 c = at * projection.metersPerDegree + centre;
         float gap = nameGap * ViewScale;
-        var box = new Rect(left - gap, middle - size.y * 0.5f - gap, size.x + 2f * gap, size.y + 2f * gap);
+        var box = new Rect(c.x - size.x * 0.5f - gap, c.y - size.y * 0.5f - gap, size.x + 2f * gap, size.y + 2f * gap);
         foreach (Rect kept in nameBoxes)
         {
             if (!kept.Overlaps(box)) continue;
+            if (debugNames) Debug.Log($"GeoMapView names: left out '{text.text}' box {Describe(box)}, overlaps {Describe(kept)}");
             Destroy(text.gameObject);
             return false;
         }
         nameBoxes.Add(box);
+        if (debugNames) Debug.Log($"GeoMapView names: kept '{text.text}' box {Describe(box)}");
         return true;
     }
+
+    private static string Describe(Rect r) => $"x {r.xMin:F3}..{r.xMax:F3} y {r.yMin:F3}..{r.yMax:F3} m";
 
     private TextMeshPro NewText(string content, float fontSize, Color color, Vector2 at, float lift)
     {
