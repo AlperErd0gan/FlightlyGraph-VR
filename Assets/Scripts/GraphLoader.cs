@@ -89,6 +89,20 @@ public class GraphLoader : MonoBehaviour
     private Collider floorCollider;
     private bool floorResolved;
 
+    public enum RouteFlowMode { Off, HighlightedRoutes, AllRoutes }
+    [Header("Route flow (B14)")]
+    [Tooltip("Small light dots moving along the routes. HighlightedRoutes: only on routes the selection lights up (calm, the default). " +
+             "AllRoutes: on every visible route (busy). Always off with Reduce motion.")]
+    public RouteFlowMode routeFlow = RouteFlowMode.HighlightedRoutes;
+    [Tooltip("Distance between dots (m) on the busiest / the quietest route.")]
+    public Vector2 flowSpacing = new Vector2(0.14f, 0.5f);
+    [Tooltip("Speed of the dots (m/s) on the quietest / the busiest route.")]
+    public Vector2 flowSpeed = new Vector2(0.18f, 0.55f);
+    [Tooltip("Dot colour. Above 1 (HDR) glows with Bloom.")]
+    [ColorUsage(false, true)] public Color flowColor = new Color(1f, 0.97f, 0.85f, 1f);
+    [Tooltip("How long the dots' fading tail is: higher = shorter dot.")]
+    [Range(2f, 30f)] public float flowSharpness = 10f;
+
     [Header("Edge filtering / community colours")]
     [Tooltip("-1 = all edges. 0 = none at rest: edges appear only for the selection. N = the N most important edges (weight, then the smaller endpoint value, so hub-to-hub links win ties).")]
     public int maxVisibleEdges = -1;
@@ -124,6 +138,9 @@ public class GraphLoader : MonoBehaviour
     private Vector3[] edgeDirections;
     private Vector2[] edgeUVs;
     private Color32[] edgeColors;
+    // Route flow (B14), mesh channel 1 per vertex: x = metres along the route from its source end,
+    // y = strength of the flow source -> target, z = strength target -> source (0 = none).
+    private Vector3[] edgeFlow;
     // Edges kept hidden whatever the filter or selection (RebuildEdges callers, e.g. inside a collapsed city).
     private readonly HashSet<GraphEdge> suppressedEdges = new HashSet<GraphEdge>();
     private int builtSegments;
@@ -193,6 +210,7 @@ public class GraphLoader : MonoBehaviour
 
     private void LateUpdate()
     {
+        ApplyRouteFlow();
         // The floor can move at runtime (GraphRecenter.matchEyeHeight moves the teleport floors): keep edges above it.
         if (floorResolved && edgeMesh != null)
         {
@@ -495,15 +513,37 @@ public class GraphLoader : MonoBehaviour
         var indices = new int[edgeInstances.Count * builtSegments * 6];
         edgeUVs = new Vector2[vertexCount];
         edgeColors = new Color32[vertexCount];
+        edgeFlow = new Vector3[vertexCount];
+
+        // Traffic of a route -> 0..1 on a log scale between the quietest and the busiest loaded route.
+        float minLog = float.MaxValue, maxLog = 0f;
+        foreach (GraphEdge e in edgeInstances)
+        {
+            float l = Mathf.Log(Mathf.Max(1, e.weight));
+            minLog = Mathf.Min(minLog, l);
+            maxLog = Mathf.Max(maxLog, l);
+        }
 
         int ii = 0;
         foreach (GraphEdge e in edgeInstances)
         {
             int first = e.index * verticesPerEdge;
             WriteEdgeGeometry(e);
+            // 0.15 .. 1: even the quietest route gets a visible flow.
+            float traffic = maxLog > minLog ? Mathf.Lerp(0.15f, 1f, (Mathf.Log(Mathf.Max(1, e.weight)) - minLog) / (maxLog - minLog)) : 1f;
+            // Direction when the data has it (EUROCONTROL: flights each way); else both ways, a little weaker.
+            float forward = traffic * 0.8f, backward = traffic * 0.8f;
+            if (e.data != null && e.data.forward + e.data.backward > 0)
+            {
+                float most = Mathf.Max(e.data.forward, e.data.backward);
+                forward = traffic * e.data.forward / most;
+                backward = traffic * e.data.backward / most;
+            }
             for (int v = first; v < first + verticesPerEdge; v++)
             {
                 edgeUVs[v] = new Vector2((v - first) % 2 == 0 ? -1f : 1f, 0f);
+                edgeFlow[v].y = forward;
+                edgeFlow[v].z = backward;
             }
             for (int seg = 0; seg < builtSegments; seg++)
             {
@@ -524,6 +564,7 @@ public class GraphLoader : MonoBehaviour
         edgeMesh.vertices = edgeVertices;
         edgeMesh.normals = edgeDirections;
         edgeMesh.SetUVs(0, edgeUVs);
+        edgeMesh.SetUVs(1, edgeFlow);
         edgeMesh.colors32 = edgeColors;
         edgeMesh.SetIndices(indices, MeshTopology.Triangles, 0);
         UpdateEdgeBounds();
@@ -545,11 +586,14 @@ public class GraphLoader : MonoBehaviour
     {
         int pointsPerEdge = builtSegments + 1;
         int vi = e.index * pointsPerEdge * 2;
+        float along = 0f;
         for (int p = 0; p < pointsPerEdge; p++)
         {
             Vector3 direction = e.points[Mathf.Min(p + 1, pointsPerEdge - 1)] - e.points[Mathf.Max(p - 1, 0)];
+            if (p > 0) along += Vector3.Distance(e.points[p], e.points[p - 1]);
             edgeVertices[vi] = edgeVertices[vi + 1] = e.points[p];
             edgeDirections[vi] = edgeDirections[vi + 1] = direction;
+            edgeFlow[vi].x = edgeFlow[vi + 1].x = along;
             vi += 2;
         }
     }
@@ -585,7 +629,26 @@ public class GraphLoader : MonoBehaviour
         if (!any) return;
         edgeMesh.vertices = edgeVertices;
         edgeMesh.normals = edgeDirections;
+        edgeMesh.SetUVs(1, edgeFlow);
         UpdateEdgeBounds();
+    }
+
+    /// <summary>
+    /// Route flow settings for the edge shader. The dots only show on a route drawn wider than at rest
+    /// (the selection's highlight): the shader reads the ribbon width, so no extra mesh upload is needed.
+    /// </summary>
+    private void ApplyRouteFlow()
+    {
+        if (runtimeEdgeMaterial == null) return;
+        bool on = routeFlow != RouteFlowMode.Off && !Comfort.ReduceMotion;
+        float widthScale = Layout != null ? Layout.EdgeWidthScale : 1f;
+        float minWidth = routeFlow == RouteFlowMode.HighlightedRoutes ? edgeWidth * widthScale * 1.3f : 0f;
+        runtimeEdgeMaterial.SetFloat("_FlowAmount", on ? 1f : 0f);
+        runtimeEdgeMaterial.SetFloat("_FlowMinWidth", minWidth);
+        runtimeEdgeMaterial.SetVector("_FlowSpacing", new Vector4(flowSpacing.x, flowSpacing.y, 0f, 0f));
+        runtimeEdgeMaterial.SetVector("_FlowSpeed", new Vector4(flowSpeed.x, flowSpeed.y, 0f, 0f));
+        runtimeEdgeMaterial.SetColor("_FlowColor", flowColor);
+        runtimeEdgeMaterial.SetFloat("_FlowSharpness", flowSharpness);
     }
 
     /// <summary>
