@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Video;
 
@@ -89,6 +90,14 @@ public class StartAmbience : MonoBehaviour
     [Tooltip("Brightness of the video (it fades in and out with the rest of the start screen).")]
     public float videoBrightness = 0.8f;
 
+    [Header("Intro sound")]
+    [Tooltip("A quiet, slow pad (generated, no audio file) under the start screen: fades in with it, out when the user starts. " +
+             "The Wit welcome is spoken over it.")]
+    public bool introSound = true;
+    [Range(0f, 1f)]
+    [Tooltip("Volume of the pad (kept low so the spoken welcome stays clear).")]
+    public float introSoundVolume = 0.18f;
+
     [Header("Motion")]
     [Tooltip("Turning speed (deg/s) of the shell. 0 = it stands still (turning it around the head feels like vertigo).")]
     public float spin = 0f;
@@ -176,6 +185,7 @@ public class StartAmbience : MonoBehaviour
 
         bool reduce = Comfort.ReduceMotion;
         float dt = Time.unscaledDeltaTime;
+        UpdateSound(dt);
         if (!built)
         {
             // Not built yet (graph still loading): the scene already dims, so the screen does not flash later.
@@ -868,8 +878,88 @@ public class StartAmbience : MonoBehaviour
         if (videoTexture != null) { videoTexture.Release(); Destroy(videoTexture); videoTexture = null; }
     }
 
+    // ---- Intro sound ---------------------------------------------------------------------
+
+    private const int PadRate = 22050;
+    private const float PadSeconds = 8f;
+    private Task<float[]> padTask;
+    private AudioClip padClip;
+    private AudioSource padSource;
+    private float soundLevel;
+
+    private void Start()
+    {
+        // The samples are computed off the main thread (a few million sine evaluations), the clip is made when they are there.
+        if (introSound) padTask = Task.Run(PadSamples);
+    }
+
+    /// <summary>
+    /// A calm A-minor pad: a few sine partials, each with a twin a quarter hertz away (a slow beat) and a slow swell.
+    /// Every frequency and every swell completes whole cycles in the 8 s clip, so it loops without a click.
+    /// </summary>
+    private static float[] PadSamples()
+    {
+        int n = Mathf.RoundToInt(PadRate * PadSeconds);
+        var data = new float[n];
+        double[] hz = { 110.0, 165.0, 220.0, 330.0, 440.0, 660.0 };
+        double[] amp = { 0.34, 0.22, 0.18, 0.10, 0.06, 0.03 };
+        int[] swell = { 1, 2, 1, 3, 2, 4 };          // swells per clip
+        double[] phase = { 0.0, 1.3, 2.1, 0.7, 4.0, 5.2 };
+        float peak = 0f;
+        for (int i = 0; i < n; i++)
+        {
+            double t = i / (double)PadRate;
+            double sum = 0.0;
+            for (int p = 0; p < hz.Length; p++)
+            {
+                double envelope = 0.65 + 0.35 * System.Math.Sin(2.0 * System.Math.PI * swell[p] * t / PadSeconds + phase[p]);
+                double tone = System.Math.Sin(2.0 * System.Math.PI * hz[p] * t + phase[p])
+                            + System.Math.Sin(2.0 * System.Math.PI * (hz[p] + 0.25) * t);
+                sum += amp[p] * envelope * tone;
+            }
+            data[i] = (float)sum;
+            peak = Mathf.Max(peak, Mathf.Abs(data[i]));
+        }
+        float scale = peak > 0f ? 0.8f / peak : 1f;
+        for (int i = 0; i < n; i++) data[i] *= scale;
+        return data;
+    }
+
+    /// <summary>Follows Wanted: fades in (like the screen), plays in a loop, fades out and stops.</summary>
+    private void UpdateSound(float dt)
+    {
+        if (!introSound) { if (padSource != null && padSource.isPlaying) padSource.Stop(); return; }
+        if (padClip == null)
+        {
+            if (padTask == null || !padTask.IsCompleted) return;
+            if (padTask.IsFaulted) { padTask = null; introSound = false; return; }
+            padClip = AudioClip.Create("Start Ambience Pad", padTask.Result.Length, 1, PadRate, false);
+            padClip.SetData(padTask.Result, 0);
+            padTask = null;
+        }
+        soundLevel = Mathf.MoveTowards(soundLevel, Wanted ? 1f : 0f, dt / Mathf.Max(0.05f, Wanted ? fadeInSeconds : fadeOutSeconds));
+        if (soundLevel <= 0f)
+        {
+            if (padSource != null && padSource.isPlaying) padSource.Stop();
+            return;
+        }
+        if (padSource == null)
+        {
+            var go = new GameObject("Start Ambience Sound");
+            go.transform.SetParent(transform, false);
+            padSource = go.AddComponent<AudioSource>();
+            padSource.clip = padClip;
+            padSource.loop = true;
+            padSource.playOnAwake = false;
+            padSource.spatialBlend = 0f; // in the head, not at a place: it is the room's tone
+        }
+        padSource.volume = introSoundVolume * Mathf.SmoothStep(0f, 1f, soundLevel);
+        if (!padSource.isPlaying) padSource.Play();
+    }
+
     private void OnDestroy()
     {
+        if (padClip != null) Destroy(padClip);
         if (dimmed) RestoreDim();
         if (shell != null) Destroy(shell.gameObject);
         if (starMaterial != null) Destroy(starMaterial);
