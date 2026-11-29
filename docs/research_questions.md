@@ -137,6 +137,7 @@ does the Reduce-motion setting matter?**
 
 - Questionnaires: SUS (`brooke1996sus`), NASA-TLX (`hart1988nasatlx`), SSQ
   (`kennedy1993ssq`, IMM only or both), a short presence / engagement scale, preference.
+- Forms: `docs/study/questionnaire_en.pdf` / `questionnaire_fr.pdf` (TASKS B42; Raw NASA-TLX, no SUS / SSQ yet).
 - **H8a:** IMM is rated more engaging, with equal or slightly higher workload.
 - **H8b:** SSQ scores stay low. Teleport rather than smooth locomotion
   (`bozgeyikli2016teleport`) and `Comfort.ReduceMotion` reduce sickness further.

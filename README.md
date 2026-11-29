@@ -230,7 +230,7 @@ scripts/                 Python pipeline + sync_streaming_assets.sh
 tests/                   pytest for the pipeline
 data/processed/          pipeline outputs (licensed files ignored)
 docs/                    controls, Unity setup, literature review, research questions
-TASKS.md / PROGRESS.md   backlog (B1, B2, …) and log
+TASKS.md                 backlog (B1, B2, …)
 ```
 
 ## Quick start
