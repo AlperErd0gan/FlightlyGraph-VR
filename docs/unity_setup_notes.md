@@ -332,3 +332,21 @@ Both live in `StartAmbience`, which `StartPanel` adds at runtime; no scene setup
   checklist): `docs/intro_video_prompt.md`. Needs `dimScene` on.
 - Test on Windows: sound level against the welcome voice, picture orientation, brightness against the aircraft.
   Quest: see the notes in `docs/intro_video_prompt.md` (StreamingAssets video on Android, frame time).
+
+## 15. Live stream (TASKS B41)
+
+Off by default: tick **Live Stream** on `DataDashboard`, or start a build with `-stream`.
+`LiveFlights` is then added at runtime; no other scene setup and no Player
+Settings change (it uses `HttpClient`, not `UnityWebRequest`).
+
+1. On the PC that runs Unity: `python scripts/stream_replay.py --synthetic 1500 --serve 8765`
+   (standard library only; needs `data/processed/nodes.json` and `edges.json`). Without
+   `--synthetic` it replays `data/processed/flights_ectrl.json`. It stops after
+   `--duration` seconds (default 600).
+2. With the flag on: Play, open the map view, press L. The Console says `LiveFlights: receiving N flights`.
+
+Cloud feed (`aws/README.md`, not tested): put `live_feed.txt` (two lines: https address, token) in
+`Application.persistentDataPath`; it replaces `feedUrl`. The Console shows the folder when L is pressed.
+
+The local `feedUrl` is `127.0.0.1`, so a standalone Quest APK cannot reach it. Licensed data is
+only served to the same computer. Not tested in the headset.

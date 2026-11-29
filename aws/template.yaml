@@ -1,0 +1,180 @@
+# Live stream: Kinesis -> (Firehose -> S3 bronze) and (Lambda -> DynamoDB -> function URL).
+# deploy.sh puts aws/lambda_stream.py in place of the two @CODE@ lines.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: FlightlyVR simulated live stream (TASKS B41)
+
+Parameters:
+  BucketName:
+    Type: String
+  FeedToken:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+  WithFirehose:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'true'
+
+Conditions:
+  Lake: !Equals [!Ref WithFirehose, 'true']
+
+Resources:
+  Stream:
+    Type: AWS::Kinesis::Stream
+    Properties:
+      StreamModeDetails: {StreamMode: ON_DEMAND}
+      StreamEncryption: {EncryptionType: KMS, KeyId: alias/aws/kinesis}
+
+  Latest:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: id, AttributeType: S}]
+      KeySchema: [{AttributeName: id, KeyType: HASH}]
+      TimeToLiveSpecification: {AttributeName: expires, Enabled: true}
+
+  ConsumerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: 'sts:AssumeRole'}]
+      ManagedPolicyArns: ['arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole']
+      Policies:
+        - PolicyName: stream-to-table
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ['kinesis:GetRecords', 'kinesis:GetShardIterator', 'kinesis:DescribeStream',
+                         'kinesis:DescribeStreamSummary', 'kinesis:ListShards']
+                Resource: !GetAtt Stream.Arn
+              - {Effect: Allow, Action: 'kinesis:ListStreams', Resource: '*'}
+              - {Effect: Allow, Action: 'dynamodb:PutItem', Resource: !GetAtt Latest.Arn}
+              - Effect: Allow
+                Action: 'kms:Decrypt'
+                Resource: '*'
+                Condition: {StringEquals: {'kms:ViaService': !Sub 'kinesis.${AWS::Region}.amazonaws.com'}}
+
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: 'sts:AssumeRole'}]
+      ManagedPolicyArns: ['arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole']
+      Policies:
+        - PolicyName: read-table
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement: [{Effect: Allow, Action: 'dynamodb:Scan', Resource: !GetAtt Latest.Arn}]
+
+  Consumer:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.consumer
+      Role: !GetAtt ConsumerRole.Arn
+      Timeout: 30
+      MemorySize: 256
+      Environment: {Variables: {TABLE: !Ref Latest}}
+      Code:
+        ZipFile: |
+          # @CODE@
+
+  Api:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.api
+      Role: !GetAtt ApiRole.Arn
+      Timeout: 10
+      MemorySize: 512
+      Environment: {Variables: {TABLE: !Ref Latest, TOKEN: !Ref FeedToken}}
+      Code:
+        ZipFile: |
+          # @CODE@
+
+  ConsumerLog:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: !Sub '/aws/lambda/${Consumer}', RetentionInDays: 1}
+
+  ApiLog:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: !Sub '/aws/lambda/${Api}', RetentionInDays: 1}
+
+  Source:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt Stream.Arn
+      FunctionName: !Ref Consumer
+      StartingPosition: LATEST
+      BatchSize: 100
+      MaximumRetryAttempts: 2
+      MaximumRecordAgeInSeconds: 60
+
+  # The URL is reachable from the internet; the function refuses requests without the token.
+  ApiUrl:
+    Type: AWS::Lambda::Url
+    Properties: {TargetFunctionArn: !GetAtt Api.Arn, AuthType: NONE}
+
+  ApiUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt Api.Arn
+      Action: lambda:InvokeFunctionUrl
+      Principal: '*'
+      FunctionUrlAuthType: NONE
+
+  ApiInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt Api.Arn
+      Action: lambda:InvokeFunction
+      Principal: '*'
+      InvokedViaFunctionUrl: true
+
+  FirehoseRole:
+    Type: AWS::IAM::Role
+    Condition: Lake
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{Effect: Allow, Principal: {Service: firehose.amazonaws.com}, Action: 'sts:AssumeRole'}]
+      Policies:
+        - PolicyName: stream-to-bucket
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ['kinesis:GetRecords', 'kinesis:GetShardIterator', 'kinesis:DescribeStream', 'kinesis:ListShards']
+                Resource: !GetAtt Stream.Arn
+              - Effect: Allow
+                Action: ['s3:AbortMultipartUpload', 's3:GetBucketLocation', 's3:GetObject', 's3:ListBucket',
+                         's3:ListBucketMultipartUploads', 's3:PutObject']
+                Resource: [!Sub 'arn:aws:s3:::${BucketName}', !Sub 'arn:aws:s3:::${BucketName}/*']
+              - Effect: Allow
+                Action: 'kms:Decrypt'
+                Resource: '*'
+                Condition: {StringEquals: {'kms:ViaService': !Sub 'kinesis.${AWS::Region}.amazonaws.com'}}
+
+  Firehose:
+    Type: AWS::KinesisFirehose::DeliveryStream
+    Condition: Lake
+    Properties:
+      DeliveryStreamType: KinesisStreamAsSource
+      KinesisStreamSourceConfiguration:
+        KinesisStreamARN: !GetAtt Stream.Arn
+        RoleARN: !GetAtt FirehoseRole.Arn
+      ExtendedS3DestinationConfiguration:
+        BucketARN: !Sub 'arn:aws:s3:::${BucketName}'
+        RoleARN: !GetAtt FirehoseRole.Arn
+        Prefix: bronze/
+        ErrorOutputPrefix: bronze-errors/
+        BufferingHints: {IntervalInSeconds: 60, SizeInMBs: 5}
+
+Outputs:
+  StreamName:
+    Value: !Ref Stream
+  FeedUrl:
+    Value: !GetAtt ApiUrl.FunctionUrl

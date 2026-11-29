@@ -14,11 +14,14 @@ FIR_*.csv.gz
 Route_*.csv.gz
 AIRAC_*.csv.gz
 *_ectrl.json
+*_ectrl.jsonl
 *_ectrl.json.meta
 *_ectrl*.zip
 
 # Gemini API key (normally outside the project, in Application.persistentDataPath)
 gemini_key.txt
+# Cloud feed address and token (aws/deploy.sh)
+live_feed.txt
 
 # Local AWS setup notes (not published)
 docs/aws_setup.md

@@ -46,6 +46,8 @@ public class DataDashboard : MonoBehaviour
     public GeoMapView geoMap;
     [Tooltip("Live flights (flight simulation panel), opened from the sidebar. Found in the scene if unset; added to this object if the scene has none.")]
     public FlightPanel flights;
+    [Tooltip("Simulated live stream (LiveFlights, key L; TASKS B41). Off: nothing of it is added. A build can also be started with -stream.")]
+    public bool liveStream = false;
     [Tooltip("Selecting an airport while the dashboard is open switches to the Selected page.")]
     public bool followSelection = true;
     [Tooltip("Picking an airport (Find, Airports, Insights) turns you (the XR Origin) to face it.")]
@@ -141,6 +143,9 @@ public class DataDashboard : MonoBehaviour
         if (geoMap == null) geoMap = gameObject.AddComponent<GeoMapView>();
         if (flights == null) flights = FindFirstObjectByType<FlightPanel>();
         if (flights == null) flights = gameObject.AddComponent<FlightPanel>();
+        bool stream = liveStream || System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-stream") >= 0;
+        ControlsHelp.ShowLiveStream = stream;
+        if (stream && FindFirstObjectByType<LiveFlights>() == null) gameObject.AddComponent<LiveFlights>(); // still off until L
 
         toggleAction = new InputAction("Toggle Dashboard", InputActionType.Button);
         toggleAction.AddBinding("<XRController>{LeftHand}/{MenuButton}");
