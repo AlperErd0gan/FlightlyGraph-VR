@@ -302,3 +302,18 @@ Console; on a Quest: `adb pull /sdcard/Android/data/<package>/files/`).
 `SelectionPulse` adds itself when the scene has a `GraphSelector`. Selecting an airport: a soft halo
 breathes around it (0.5 Hz) and its routes light up nearest first within ~1 s. Reduce motion: still
 halo, routes at once. Tunables on the component (`haloScale`, `haloAlpha`, `waveSeconds`, ...).
+
+## 13. Route flow (TASKS B14)
+
+Small light dots move along the routes (`FlightlyVR/EdgeRibbon`, `GraphLoader`, section "Route flow"). No scene
+setup. The edge mesh got a second vertex channel (metres along the route, strength each way); the shader
+brightens the ribbon in a moving comet pattern, so there is no extra geometry and no per-frame CPU work.
+
+- `routeFlow` on `GraphLoader`: `HighlightedRoutes` (default: only the routes a selection lights up, drawn wider
+  than at rest), `AllRoutes` (every visible route, busy), `Off`.
+- Strength: log of the route's weight (0.15 .. 1) sets the speed (`flowSpeed`, quietest / busiest) and the
+  spacing (`flowSpacing`, busiest / quietest). Direction: `forward` / `backward` of the route when the data has
+  them, else dots both ways.
+- Off with Reduce motion. Dimmed together with the routes while live flights are shown.
+- The edge material must use the updated `EdgeRibbon.shader`; **magenta edges mean it failed to compile**
+  (see the Console). `_FlowAmount` 0 draws exactly the old ribbon.
