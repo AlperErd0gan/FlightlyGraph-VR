@@ -31,14 +31,10 @@ public class StartPanel : MonoBehaviour
     public GuidedTour tour;
     public DataDashboard dashboard;
     public TimelinePanel timeline;
-    [Tooltip("Live flights panel, kept closed while this panel is open like the timeline. Found at runtime if unset.")]
-    public FlightPanel flights;
     [Tooltip("Show the panel (and hide the graph) when the app opens.")]
     public bool showOnStart = true;
     [Tooltip("Key that opens the panel (Input System path), e.g. for testing in the Editor. Empty = none.")]
     public string homeKey = "<Keyboard>/home";
-    [Tooltip("Keep the Gemini voice assistant on standby (connected and warmed up, but push-to-talk ignored, no orb, no captions; the Wit assistant waits too) until Start exploring / Guided tour and the intro after it have ended.")]
-    public bool geminiAfterStart = true;
 
     [Header("Panel")]
     [Tooltip("Distance (m) in front of the eyes.")]
@@ -91,10 +87,7 @@ public class StartPanel : MonoBehaviour
     private NearFarInteractor leftHand;
     private float nextHandSearch;
     private InputAction homeAction;
-    private readonly List<GeminiLiveAssistant> heldGemini = new List<GeminiLiveAssistant>();
-    private readonly List<VoiceAssistant> heldVoices = new List<VoiceAssistant>();
-    private bool geminiPending;
-    [Tooltip("Surround the user with the turning network (StartAmbience) while this screen is open; it doubles as the loading screen for the voice assistant.")]
+    [Tooltip("Surround the user with the turning network (StartAmbience) while this screen is open; it doubles as the loading screen.")]
     public bool ambience = true;
     private StartAmbience ambient;
     [Tooltip("Intro: the network builds up around the user while a short welcome is spoken (Wit.ai text to speech through NodeNarrator); the start menu then appears out of it. Needs 'ambience'.")]
@@ -114,13 +107,6 @@ public class StartPanel : MonoBehaviour
     private TextMeshPro introTitle;
     private NodeNarrator introNarrator;
     private float loadedAt = -1f;
-    // Start pressed while Gemini is still connecting: the panel shows "waking up" and goes on when it is ready.
-    private int beginWaiting; // 0 none, 1 start, 2 tour
-    private float beginWaitStart;
-    private bool waitOver;
-    private TextMeshProUGUI statusText;
-    [Tooltip("Longest wait (s) for the Gemini assistant after Start before going on without it.")]
-    public float geminiWaitSeconds = 10f;
     private GameObject voiceCaption; // the assistants' caption (VoiceAssistant), hidden while the panel is open
     private Transform holo;
     private Material holoMaterial;
@@ -174,37 +160,6 @@ public class StartPanel : MonoBehaviour
             introPlaying = true;
         }
         else canvas.gameObject.SetActive(false);
-        if (showOnStart && geminiAfterStart) HoldGemini();
-    }
-
-    /// <summary>
-    /// Puts the Gemini assistant on standby until the first start: it connects and opens the microphone
-    /// meanwhile (no stall after Start), but stays silent. Only the ones switched off here are switched on again.
-    /// </summary>
-    private void HoldGemini()
-    {
-        foreach (GeminiLiveAssistant g in FindObjectsByType<GeminiLiveAssistant>(FindObjectsSortMode.None))
-        {
-            if (!g.enabled || g.Standby) continue;
-            g.Standby = true; // connects and opens the microphone now, silently; wakes on Start
-            heldGemini.Add(g);
-        }
-        if (heldGemini.Count == 0) return;
-        // Otherwise the Wit assistant would take push-to-talk (Y) on the start screen instead.
-        foreach (VoiceAssistant v in FindObjectsByType<VoiceAssistant>(FindObjectsSortMode.None))
-        {
-            if (v.Suspended) continue;
-            v.Suspended = true;
-            heldVoices.Add(v);
-        }
-    }
-
-    private void ReleaseGemini()
-    {
-        foreach (VoiceAssistant v in heldVoices) if (v != null) v.Suspended = false; // Gemini suspends it again once connected
-        heldVoices.Clear();
-        foreach (GeminiLiveAssistant g in heldGemini) if (g != null) g.Standby = false;
-        heldGemini.Clear();
     }
 
     private void OnEnable() => homeAction?.Enable();
@@ -236,15 +191,8 @@ public class StartPanel : MonoBehaviour
         if (graph == null) return;
         if (hologram && !holoBuilding && graph.IsLoaded) StartCoroutine(BuildHologram());
         if (!started) KeepGraphHidden();
-        UpdateGeminiStatus();
         UpdateAmbience();
         UpdateIntro();
-
-        if (geminiPending && graph.IsLoaded && (intro == null || !intro.Playing))
-        {
-            geminiPending = false;
-            ReleaseGemini();
-        }
 
         if (tourPending && tour != null && graph.IsLoaded && (intro == null || !intro.Playing))
         {
@@ -272,7 +220,6 @@ public class StartPanel : MonoBehaviour
         FindPanels();
         if (dashboard != null && dashboard.IsOpen) dashboard.Close();
         if (timeline != null && timeline.IsOpen) timeline.Close();
-        if (flights != null && flights.IsOpen) flights.Close();
         canvas.gameObject.SetActive(true);
         KeepInView(true);
         openedAt = Time.time;
@@ -286,8 +233,7 @@ public class StartPanel : MonoBehaviour
     private void KeepOthersClosed()
     {
         FindPanels();
-        bool other = (dashboard != null && dashboard.IsOpen) || (timeline != null && timeline.IsOpen) ||
-                     (flights != null && flights.IsOpen);
+        bool other = (dashboard != null && dashboard.IsOpen) || (timeline != null && timeline.IsOpen);
         if (!other) return;
         if (started)
         {
@@ -296,20 +242,18 @@ public class StartPanel : MonoBehaviour
         }
         if (dashboard != null && dashboard.IsOpen) dashboard.Close();
         if (timeline != null && timeline.IsOpen) timeline.Close();
-        if (flights != null && flights.IsOpen) flights.Close();
     }
 
     private void FindPanels()
     {
-        // Added at runtime (DataDashboard adds the TimelinePanel and the FlightPanel), so look again until found.
+        // Added at runtime (DataDashboard adds the TimelinePanel), so look again until found.
         if (dashboard == null) dashboard = FindFirstObjectByType<DataDashboard>();
         if (timeline == null) timeline = FindFirstObjectByType<TimelinePanel>();
-        if (flights == null) flights = FindFirstObjectByType<FlightPanel>();
     }
 
     /// <summary>
     /// The shell around the user is the loading screen: it fades in once the graph is there and its pulses
-    /// follow how far the start-up is (graph loaded, Gemini connecting, ready).
+    /// follow how far the start-up is (graph loaded).
     /// </summary>
     private void UpdateAmbience()
     {
@@ -318,11 +262,7 @@ public class StartPanel : MonoBehaviour
         ambient.Wanted = !started && (IsOpen || introPlaying);
         if (!graph.IsLoaded) { ambient.Progress = 0f; return; }
         if (loadedAt < 0f) loadedAt = Time.unscaledTime;
-        float p;
-        if (heldGemini.Count == 0) p = 1f;
-        else if (!GeminiWarming()) p = 1f;
-        else p = Mathf.Lerp(0.2f, 0.75f, Mathf.Clamp01((Time.unscaledTime - loadedAt) / 8f)); // creeps while connecting
-        ambient.Progress = p;
+        ambient.Progress = 1f;
     }
 
     /// <summary>
@@ -399,50 +339,13 @@ public class StartPanel : MonoBehaviour
         introTitle.color = c;
     }
 
-    private bool GeminiWarming()
-    {
-        foreach (GeminiLiveAssistant g in heldGemini) if (g != null && !g.WarmupDone) return true;
-        return false;
-    }
-
-    private void UpdateGeminiStatus()
-    {
-        if (started || statusText == null || heldGemini.Count == 0) return;
-        bool warming = GeminiWarming();
-        if (beginWaiting != 0 && (!warming || Time.unscaledTime - beginWaitStart > geminiWaitSeconds))
-        {
-            bool tourToo = beginWaiting == 2;
-            beginWaiting = 0;
-            waitOver = true;
-            Begin(tourToo);
-            return;
-        }
-        if (warming)
-        {
-            statusText.text = "Rebecca is waking up" + new string('.', 1 + (int)(Time.unscaledTime * 2f) % 3);
-            return;
-        }
-        bool connected = false;
-        foreach (GeminiLiveAssistant g in heldGemini) if (g != null && g.Connected) connected = true;
-        statusText.text = connected ? "Rebecca is ready" : "Voice assistant offline: built-in commands";
-    }
-
     private void Begin(bool withTour)
     {
-        if (!started && !waitOver && beginWaiting == 0 && GeminiWarming())
-        {
-            // Let Gemini finish connecting and opening the microphone here, not as a stall inside the scene.
-            beginWaiting = withTour ? 2 : 1;
-            beginWaitStart = Time.unscaledTime;
-            return;
-        }
         canvas.gameObject.SetActive(false);
         if (!started)
         {
             started = true;
             ShowGraph();
-            // Gemini wakes up now (it is already connected): only here does it say it is listening.
-            ReleaseGemini();
         }
         if (withTour)
         {
@@ -527,7 +430,6 @@ public class StartPanel : MonoBehaviour
                      UIKit.ButtonStyle.Secondary, UIKit.HeadingSize + 4f, UIIcon.Shape.Globe);
         UIKit.Button(homePage, "Controls", () => ShowPage(true), bx, 482f, bw, 92f,
                      UIKit.ButtonStyle.Secondary, UIKit.HeadingSize + 4f, UIIcon.Shape.Grid);
-        statusText = UIKit.Text(homePage, "", UIKit.SmallSize, UIKit.AccentColor, Pad, 600f, w, 30f, TextAlignmentOptions.Center);
         UIKit.Text(homePage, StudyCondition.Text("Point and pull the trigger to choose", "Click to choose"), UIKit.SmallSize, UIKit.MutedTextColor,
                    Pad, 640f, w, 30f, TextAlignmentOptions.Center);
 

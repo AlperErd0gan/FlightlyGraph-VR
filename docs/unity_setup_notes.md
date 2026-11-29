@@ -120,7 +120,7 @@ Switching (map ↔ 3D, flat ↔ dome) moves the airports on critically damped sp
 `transitionSeconds`; a value saved in a scene under the old name is ignored.
 Pressing again mid-way turns them around; the dome switch takes a reversal too.
 
-Panels (dashboard, Live flights, timeline, info card) add a `PanelTransition`
+Panels (dashboard, timeline, info card) add a `PanelTransition`
 to their canvas at runtime: they grow from 96% and fade in from where they were
 called, and leave the same way (`smoothTime` 0.06 s, `startScale`,
 `maxSourceOffset` 8 cm). Their children are moved under a "Body" rect on first
@@ -150,76 +150,6 @@ floor, so a bigger / more upright map is raised (the Console logs "map raised X 
 These are script defaults: a `GeoMapView` already in the scene keeps its Inspector
 values. Radius and tilt are read at start; the airport sizes change live in Play mode.
 
-## 8. Real-time voice with Gemini (TASKS B5, branch b5-realtime-voice)
-
-`GeminiLiveAssistant` talks to the Gemini Live API over one WebSocket, straight
-from Unity: hold Y (N in the Editor), talk, release; the answer is spoken in a
-Gemini voice and can be interrupted with Y. Tools let the model run
-`VoiceAssistant` commands and read figures from the loaded graph. While it is
-connected, VoiceAssistant (Wit) only runs its commands and the Wit narrator
-stops describing selections; without a connection both work as before.
-
-1. API key from aistudio.google.com → Get API key. Put only the key in
-   `gemini_key.txt` in `Application.persistentDataPath` (Windows:
-   `%USERPROFILE%\AppData\LocalLow\<Company Name>\<Product Name>`; the exact
-   path is logged on Play), or set `GEMINI_API_KEY`. Never inside the project.
-2. Add `GeminiLiveAssistant` to the `VoiceInput` object (next to
-   `VoiceAssistant`). Defaults: model `gemini-3.8-live`, voice Charon, helmet
-   effect on. Change Voice in Play mode to compare (it reconnects).
-3. EUROCONTROL scenes (`*_ectrl` files) stay on the Wit commands unless
-   `allowLicensedData` is ticked — only when the data licence allows sending
-   figures to Google.
-4. Quest APK (standalone, TASKS B38 phase 1; not yet tested on a Quest):
-   - Player Settings → Android → Internet Access = Require (the socket is a
-     `ClientWebSocket`, Unity may not add INTERNET by itself). The microphone
-     permission (RECORD_AUDIO) is asked at runtime.
-   - The key: `GEMINI_API_KEY` does not exist on Android, only the key file does.
-     Build and run once, read the exact path from the Unity log
-     (`adb logcat -s Unity | findstr "API key file"`), then
-     `adb push gemini_key.txt /sdcard/Android/data/<package>/files/` (the folder
-     of that path). Never inside the APK or the project. Use a key with a
-     spending cap: a key on the device can be read off it.
-   - First run: accept the microphone dialog; Gemini opens the microphone only
-     after the permission is granted (during the intro), and again after the
-     headset was off. Denied: allow it in the headset's app permissions.
-   - Wit and Gemini share the microphone: in `AlwaysListening` mode Wit stops
-     listening while Gemini is connected. Check in a Development build that
-     nothing is stripped (`System.Net.WebSockets`); add a `link.xml` only then.
-
-The key is in memory while the app runs: fine for development and demos; a
-shared build needs ephemeral tokens from a small server.
-
-## 9. Live flights (flight simulation)
-
-No scene change: the dashboard adds `FlightPanel`, which adds a
-`FlightSimulator`. It needs `flights_ectrl.json` in StreamingAssets
-(`python scripts/build_flight_sim.py`, then the sync script; EUROCONTROL-derived,
-so it is shared outside git like the graph files). Without it the Live flights
-button is disabled (Console: a warning, not an error).
-
-- The aircraft are a low-poly 3D airliner built at runtime (or `aircraftMesh`),
-  drawn instanced. With `litAircraft` (on) they use **URP / Simple Lit** so the
-  scene's light shows their shape; an Unlit `aircraftMaterial` is replaced by it.
-  For a build, assign a **Simple Lit** material with **Enable GPU Instancing** to
-  `FlightSimulator.aircraftMaterial` so the shader is included (in the Editor over
-  Link the shader is found by name).
-- Tune: `mapAircraftSize` (3.8 cm), `aircraftSize` (3D, 11 cm), `mapCruiseHeight`
-  (FL400 = 4 cm above the map), `speedSteps`, `FlightPanel.routeDimming` (0: route arcs hidden while live flights show; raise it to see them dimmed).
-- Real connections (TASKS B7, `ConnectionFinder` + `ConnectionSearch`): while the
-  Live flights panel is open, the route gesture shows actual flights of that
-  day. Fields on `ConnectionFinder`: `minConnectionMinutes` (45),
-  `maxWaitHours` (6), `maxFlights` (3), `sameAirlineOnly` (also a checkbox on
-  the card). Needs `seg` (market segment) in `flights_ectrl.json`: rebuild it
-  with the current `build_flight_sim.py` (an older file works, but cargo and
-  business flights are then used too). `FlightSimulator.itineraryPathScale`
-  (1.6) thickens the connection's path lines.
-- Flight phase colours: `colorByPhase`, `climbColor`, `descendColor` (cruising =
-  `aircraftColor`), `levelChangeFtPerMin` (300). Selected aircraft: `pickAngle`
-  (2.5°; a near aircraft is hit anywhere on its visible size), `selectedColor`, `selectedScale`, `pathWidth` (4 mm), optional `pathMaterial`
-  (vertex colours; Sprites/Default is created otherwise — assign one for builds).
-- The route mesh renders before the other transparent objects (it used to be
-  drawn over the dashboard and the info card).
-
 ## 9b. Panels that never overlap (TASKS B34)
 
 - `TimelinePanel` / `FlightPanel`: while the dashboard is open they dock just under it
@@ -227,7 +157,7 @@ button is disabled (Console: a warning, not an error).
   moved up or down more than `followHeight` (0.15 m), e.g. after R3 / entering the dome
   raised them (before, only a 50° head turn made them follow).
 - `DomeToggle`: hidden while the dashboard is open; docked above the left end of the open
-  timeline / Live flights bar (`dockGap` 0.015 m); else its head offset as before. Shown
+  timeline bar (`dockGap` 0.015 m); else its head offset as before. Shown
   also mid-way through flat ↔ dome, so the switch can be turned around.
 - Execution order: dashboard (0) → bars (100) → Dome button (110), so each docks to
   this frame's position. No scene change needed.
@@ -253,7 +183,7 @@ The same scene runs in either condition; nothing is duplicated.
   the rig, facing its forward; `DesktopLook` drives the camera; `GraphSelector` gets
   mouse input; `XRGraphInput`, `HandTeleport` and `FlyCamera` are switched off; Menu
   and Home buttons appear in the lower left corner. Panels, voice (N), map, timeline,
-  live flights, tour and the room's walls (`MovementBounds`) work unchanged.
+  tour and the room's walls (`MovementBounds`) work unchanged.
 - **Fields:** `DesktopMode.fieldOfView` (60°), `eyeHeight` (1.6 m); `DesktopLook`
   speeds, `flyStopDistance` (1 m), eye height between 0.3 m and 2.9 m above the floor.
 - **Run it** in the Editor with the headset unplugged (or Link off) and the Game view
@@ -267,12 +197,12 @@ No scene change: `PerfMonitor` adds itself when the scene has a `GraphLoader`.
 
 - A small text near the top right of the view: average FPS and frame time of the
   last second, the worst frame, frames over the headset's budget (its refresh rate,
-  else `targetFps` 72), and what was going on (3D / map, timeline, flights, Gemini).
+  else `targetFps` 72), and what was going on (3D / map, timeline).
   Red when more than 10 % of the frames were over budget.
 - One CSV row per second in `Application.persistentDataPath`
   (`perf_<date>_<time>.csv`; the path is logged when it starts): `time_s, scene,
   fps_avg, frame_ms_avg, frame_ms_worst, frames, over_budget, budget_fps, view,
-  timeline_playing, flights_playing, gemini_speaking`. Numbers use a dot as the
+  timeline_playing`. Numbers use a dot as the
   decimal separator on every PC.
 
 Over Link the numbers are the PC's frame times, not the Quest's own. For "runs at
@@ -294,8 +224,8 @@ Console; on a Quest: `adb pull /sdcard/Android/data/<package>/files/`).
   `select_airport/route/path/flight`, `select_clear`, `connection_request`, `view` (3d / map),
   `dome`, `view_mode`, `period`, `filter`, `layout`, `timeline_play/pause`, `flights_play/pause`,
   `tour_start/end`, `comfort`, `button` (controller button pressed), `talk_start/end` (push-to-talk),
-  `gemini_speaks/silent`, `head` (position + yaw, twice a second, only when it moved), `app_pause/resume`.
-- Not logged: audio, spoken text, names. Voice commands show only as talk / Gemini events.
+  `head` (position + yaw, twice a second, only when it moved), `app_pause/resume`.
+- Not logged: audio, spoken text, names. Voice commands show only as talk events.
 
 ## 12. Selection pulse (TASKS B16)
 
@@ -314,7 +244,7 @@ brightens the ribbon in a moving comet pattern, so there is no extra geometry an
 - Strength: log of the route's weight (0.15 .. 1) sets the speed (`flowSpeed`, quietest / busiest) and the
   spacing (`flowSpacing`, busiest / quietest). Direction: `forward` / `backward` of the route when the data has
   them, else dots both ways.
-- Off with Reduce motion. Dimmed together with the routes while live flights are shown.
+- Off with Reduce motion.
 - The edge material must use the updated `EdgeRibbon.shader`; **magenta edges mean it failed to compile**
   (see the Console). `_FlowAmount` 0 draws exactly the old ribbon.
 

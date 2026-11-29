@@ -423,8 +423,8 @@ public class StartAmbience : MonoBehaviour
     private void BuildFlights()
     {
         if (planeCount <= 0) return;
-        // The live flights' own aircraft, with a rounder fuselage.
-        planeMesh = ShadedAircraft(FlightSimulator.BuildAircraftMesh(Mathf.Max(8, planeDetail)));
+        // The airliner model, with a round fuselage.
+        planeMesh = ShadedAircraft(AircraftMesh.Build(Mathf.Max(8, planeDetail)));
         flights = new Flight[planeCount];
         for (int i = 0; i < planeCount; i++)
         {

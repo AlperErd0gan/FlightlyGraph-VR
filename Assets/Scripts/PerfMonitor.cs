@@ -13,7 +13,7 @@ using UnityEngine.XR;
 /// text near the top right of the view shows the last second (average FPS, worst frame, frames
 /// over the headset's budget) and one CSV row per second goes to Application.persistentDataPath
 /// (perf_&lt;date&gt;_&lt;time&gt;.csv, path logged), with what was going on: 3D or map view,
-/// timeline playing, live flights playing, Gemini speaking. Over Link these are the PC's frame
+/// timeline playing. Over Link these are the PC's frame
 /// times, not the Quest's own; standalone numbers need an APK build (or OVR Metrics Tool).
 /// Self-contained: it adds itself when the scene has a GraphLoader and changes no other script.
 /// </summary>
@@ -54,8 +54,6 @@ public class PerfMonitor : MonoBehaviour
     // Context, found again until present (several are added at runtime).
     private GeoMapView map;
     private TimelinePanel timeline;
-    private FlightSimulator flights;
-    private GeminiLiveAssistant gemini;
     private float nextLookup;
     private readonly List<XRDisplaySubsystem> displays = new List<XRDisplaySubsystem>();
 
@@ -146,13 +144,10 @@ public class PerfMonitor : MonoBehaviour
             FindContext(now);
             string view = map != null && map.IsMap ? "map" : "3d";
             bool timelinePlaying = timeline != null && timeline.IsPlaying;
-            bool flightsPlaying = flights != null && flights.IsPlaying;
-            bool speaking = gemini != null && gemini.IsSpeaking;
 
-            text.text = string.Format(Inv, "{0:F0} FPS  ({1:F1} ms)\nworst {2:F1} ms · {3} / {4} over {5:F0} Hz\n{6}{7}{8}{9}",
+            text.text = string.Format(Inv, "{0:F0} FPS  ({1:F1} ms)\nworst {2:F1} ms · {3} / {4} over {5:F0} Hz\n{6}{7}",
                                       fps, avgMs, worstMs, overBudget, frames, budgetFps, view,
-                                      timelinePlaying ? " · timeline" : "", flightsPlaying ? " · flights" : "",
-                                      speaking ? " · Gemini" : "");
+                                      timelinePlaying ? " · timeline" : "");
             text.color = overBudget > frames / 10 ? UIKit.BadColor : UIKit.TextColor;
 
             if (writeCsv && csvPath != null)
@@ -166,9 +161,7 @@ public class PerfMonitor : MonoBehaviour
                        .Append(overBudget.ToString(Inv)).Append(',')
                        .Append(budgetFps.ToString("F1", Inv)).Append(',')
                        .Append(view).Append(',')
-                       .Append(timelinePlaying ? '1' : '0').Append(',')
-                       .Append(flightsPlaying ? '1' : '0').Append(',')
-                       .Append(speaking ? '1' : '0').Append('\n');
+                       .Append(timelinePlaying ? '1' : '0').Append('\n');
             }
         }
         ResetWindow(now);
@@ -191,8 +184,6 @@ public class PerfMonitor : MonoBehaviour
         nextLookup = now + 5f;
         if (map == null) map = FindFirstObjectByType<GeoMapView>();
         if (timeline == null) timeline = FindFirstObjectByType<TimelinePanel>();
-        if (flights == null) flights = FindFirstObjectByType<FlightSimulator>();
-        if (gemini == null) gemini = FindFirstObjectByType<GeminiLiveAssistant>();
     }
 
     // ---- CSV -----------------------------------------------------------------
@@ -206,7 +197,7 @@ public class PerfMonitor : MonoBehaviour
         try
         {
             File.WriteAllText(csvPath, "time_s,scene,fps_avg,frame_ms_avg,frame_ms_worst,frames,over_budget,budget_fps," +
-                                       "view,timeline_playing,flights_playing,gemini_speaking\n");
+                                       "view,timeline_playing\n");
         }
         catch (IOException e)
         {

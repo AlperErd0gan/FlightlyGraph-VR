@@ -12,13 +12,13 @@ using UnityEngine.SceneManagement;
 /// Application.persistentDataPath: study_&lt;participant&gt;_&lt;condition&gt;_&lt;date&gt;_&lt;time&gt;.csv
 /// (path logged). Columns: time_s, event, detail, view, period, x, y, z, yaw.
 /// Events: session start / end, task start / end (experimenter keys F5 / F6, numbered),
-/// selections (airport, route, aircraft, cleared, connection request), view changes (3D / map,
+/// selections (airport, route, cleared, connection request), view changes (3D / map,
 /// dome, regional / top routes), timeline (period, filters, layout, play), guided tour, comfort,
-/// controller buttons, Gemini talking / speaking, and head position + yaw twice a second.
+/// controller buttons, push-to-talk, and head position + yaw twice a second.
 /// Participants are identified by code only (P01, P02, ...): launch argument
 /// <c>-participant P03</c> or the field. No names, no audio, no transcripts.
 /// Voice commands: the spoken text is not logged (no script is changed); the push-to-talk
-/// presses and Gemini's speech show when the participant spoke and was answered.
+/// presses show when the participant spoke.
 /// Self-contained: adds itself when the scene has a GraphLoader, changes no other script.
 /// Every run (exe or Editor Play) is its own session and file; untick <see cref="logInEditor"/> to skip the Editor.
 /// </summary>
@@ -56,14 +56,12 @@ public class StudyLogger : MonoBehaviour
     private GraphSelector selector;
     private GeoMapView map;
     private GraphViewMode viewMode;
-    private FlightSimulator flights;
     private GuidedTour tour;
-    private GeminiLiveAssistant gemini;
     private TimelinePanel timeline;
     private float nextLookup;
 
     // Polled state, logged on change.
-    private bool wasSpeaking, wasPlaying, wasFlightsPlaying, wasTour, wasRegional, wasDome, wasMap, wasTalking;
+    private bool wasPlaying, wasTour, wasRegional, wasDome, wasMap, wasTalking;
     private float nextHead;
     private Vector3 lastHeadPos;
     private float lastHeadYaw;
@@ -210,24 +208,10 @@ public class StudyLogger : MonoBehaviour
 
     private void Poll()
     {
-        if (gemini != null)
-        {
-            bool speaking = gemini.IsSpeaking;
-            if (speaking != wasSpeaking)
-            {
-                wasSpeaking = speaking;
-                Log(speaking ? "gemini_speaks" : "gemini_silent", "");
-            }
-        }
         if (timeline != null && timeline.IsPlaying != wasPlaying)
         {
             wasPlaying = timeline.IsPlaying;
             Log(wasPlaying ? "timeline_play" : "timeline_pause", PeriodText());
-        }
-        if (flights != null && flights.IsPlaying != wasFlightsPlaying)
-        {
-            wasFlightsPlaying = flights.IsPlaying;
-            Log(wasFlightsPlaying ? "flights_play" : "flights_pause", flights.SimTime.ToString("F0", Inv) + " s");
         }
         if (tour != null && tour.IsRunning != wasTour)
         {
@@ -286,7 +270,7 @@ public class StudyLogger : MonoBehaviour
     // ---- Events -------------------------------------------------------------
 
     private bool subscribed;
-    private bool subscribedSelector, subscribedGraph, subscribedMap, subscribedFlights;
+    private bool subscribedSelector, subscribedGraph;
 
     private void Subscribe()
     {
@@ -305,11 +289,6 @@ public class StudyLogger : MonoBehaviour
             graph.FilterChanged += OnFilter;
             graph.PeriodChanged += OnPeriod;
             graph.LayoutChanged += OnLayout;
-        }
-        if (flights != null && !subscribedFlights)
-        {
-            subscribedFlights = true;
-            flights.FlightSelected += OnFlight;
         }
         if (!subscribed)
         {
@@ -334,9 +313,8 @@ public class StudyLogger : MonoBehaviour
             graph.PeriodChanged -= OnPeriod;
             graph.LayoutChanged -= OnLayout;
         }
-        if (flights != null && subscribedFlights) flights.FlightSelected -= OnFlight;
         if (subscribed) Comfort.Changed -= OnComfort;
-        subscribed = subscribedSelector = subscribedGraph = subscribedFlights = false;
+        subscribed = subscribedSelector = subscribedGraph = false;
     }
 
     private void OnNode(GraphNode n) => Log("select_airport", n != null ? $"{n.id} {n.label}" : "");
@@ -346,8 +324,6 @@ public class StudyLogger : MonoBehaviour
         Log("select_path", nodes != null && nodes.Count > 0 ? $"{nodes[0].id}..{nodes[nodes.Count - 1].id} ({nodes.Count.ToString(Inv)})" : "");
     private void OnConnection(GraphNode a, GraphNode b) =>
         Log("connection_request", a != null && b != null ? $"{a.id}-{b.id}" : "");
-    private void OnFlight(FlightData f) =>
-        Log(f != null ? "select_flight" : "flight_clear", f != null ? $"{f.id} {f.origin}-{f.destination}" : "");
     private void OnFilter()
     {
         if (graph == null) return;
@@ -367,18 +343,17 @@ public class StudyLogger : MonoBehaviour
         if (selector == null) selector = FindFirstObjectByType<GraphSelector>();
         if (map == null) map = FindFirstObjectByType<GeoMapView>();
         if (viewMode == null) viewMode = FindFirstObjectByType<GraphViewMode>();
-        if (flights == null) flights = FindFirstObjectByType<FlightSimulator>();
         if (tour == null) tour = FindFirstObjectByType<GuidedTour>();
         if (timeline == null) timeline = FindFirstObjectByType<TimelinePanel>();
-        if (gemini == null)
+        if (talk == null)
         {
-            gemini = FindFirstObjectByType<GeminiLiveAssistant>();
-            if (gemini != null && talk == null)
+            VoiceAssistant assistant = FindFirstObjectByType<VoiceAssistant>();
+            if (assistant != null)
             {
-                // Same bindings as Gemini's push-to-talk: shows when the participant spoke.
+                // Same bindings as the voice assistant's push-to-talk: shows when the participant spoke.
                 talk = new InputAction("Study Talk", InputActionType.Button);
-                if (!string.IsNullOrEmpty(gemini.pushToTalkBinding)) talk.AddBinding(gemini.pushToTalkBinding);
-                if (!string.IsNullOrEmpty(gemini.pushToTalkKey)) talk.AddBinding(gemini.pushToTalkKey);
+                if (!string.IsNullOrEmpty(assistant.pushToTalkBinding)) talk.AddBinding(assistant.pushToTalkBinding);
+                if (!string.IsNullOrEmpty(assistant.pushToTalkKey)) talk.AddBinding(assistant.pushToTalkKey);
                 talk.Enable();
             }
         }

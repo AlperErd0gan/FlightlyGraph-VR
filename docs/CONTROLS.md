@@ -35,12 +35,7 @@ slowly and now and then morphs onto a small map of Europe and back. Only one pan
 closes the start panel and the other way round. Point and
 pull the trigger (pinch with hands) to choose. Later, small **Home** and **Menu** buttons
 on the left wrist (shown when the inside of the wrist faces you): Home brings the
-panel back, Menu opens / closes the dashboard (also when the headset / Link takes the ≡ button); the graph stays where it is. While the panel is open the assistants' caption ("… is listening",
-answers) is hidden. The Gemini voice assistant stays off (not connected,
-Y ignored, no orb; the Wit assistant waits too) until Start exploring / Guided
-tour and the graph's opening animation after it have ended (`StartPanel.geminiAfterStart`), only once: Home later leaves it on. StartPanel is
-added at runtime, so to turn this off add a `StartPanel` component to the scene and untick
-it before Play.
+panel back, Menu opens / closes the dashboard (also when the headset / Link takes the ≡ button); the graph stays where it is. While the panel is open the assistant's caption is hidden.
 
 ## Graph (nothing open)
 
@@ -59,7 +54,6 @@ it before Play.
 | Timeline on / off | dashboard → Timeline | dashboard → Timeline | T |
 | City groups on / off | dashboard → Clusters → Group cities | same | C |
 | Map of Europe ↔ 3D layout | B | dashboard → Map view / 3D view | M |
-| Live flights (flight simulation) | dashboard → Live flights | same | P |
 | Go to the graph centre (teleport, face the front) | R3 (right stick click) | dashboard → Controls → Go to graph centre | H |
 | Back to the start screen | turn the inside of the left wrist to you, press **Home** on it | same | **Home** (lower left corner) or the Home key |
 | Fly around (Editor, Immersive condition without a headset: `FlyCamera`) | — | — | W A S D move, Q / E down / up, Shift fast; arrows or right-drag look; scroll / Z X zoom; Ctrl + scroll or + / − speed; R reset |
@@ -76,7 +70,7 @@ and a found connection vibrates more firmly (`ControllerHaptics`); airports
 vibrate through the XR rig's own `SimpleHapticFeedback` on hover and select.
 Mistakes are said on the caption below your view: A / X with nothing selected,
 A / X pointing at nothing, no route between two airports. Panels (dashboard,
-Live flights, timeline, info card) grow in and fade in from where they were
+timeline, info card) grow in and fade in from where they were
 called (the button pressed, the left hand, the selected airport) and leave the
 same way (`PanelTransition`); a panel counts as closed as soon as it starts to
 fade.
@@ -113,13 +107,11 @@ the microphone is sent to Wit; the name is checked on the returned text.
 |---|---|
 | help | lists the commands |
 | show Istanbul · find FRA · where is Munich · (just) London | selects the airport (code, name or city; a city gives its busiest airport) and turns you to it |
-| route from London to Ankara · connect Paris and Rome · how do I get from X to Y | fewest-stops route; while Live flights is open, a real connection of that day |
+| route from London to Ankara · connect Paris and Rome · how do I get from X to Y | fewest-stops route |
 | describe · what is this | narrates the selection |
 | clear · close | clears the selection |
 | regional view · show clusters / top routes · normal view / switch view | view mode |
 | map view · show the map · put the airports on the map / 3D view · back to the network view · close the map | map of Europe / 3D layout |
-| live flights · show the planes · start the simulation / stop the flights | live flights panel |
-| (live flights open) faster · slower · play · pause | its speed / playback |
 | filter cargo · only low cost · filter Turkey / reset filters · show everything | market segment or country filter |
 | open timeline · play · pause · next / previous month · show April 2020 · show 2021 · all months | timeline |
 | open / close dashboard · open insights / filters / controls / overview / find · open airports / routes / clusters page | dashboard |
@@ -134,9 +126,6 @@ press F8 (or the component's context menu → Run Test Phrase).
 ## Info card (an airport, route or connection selected)
 
 Appears below and to the right of your gaze, with a line to the selection.
-While Live flights is open it sits higher (like the aircraft card), so the graph
-search bar under it stays above the Live flights panel; it glides there when the
-panel opens or closes.
 
 | Action | Controller / hands | Editor |
 |---|---|---|
@@ -159,7 +148,6 @@ graph shows (timeline month, filters, city groups).
 | **BFS** | breadth-first: every airport with a direct flight lights up, then those 1 transfer away, then 2, ... (colour per layer) |
 | **DFS** | depth-first: follows one branch as deep as it goes, then goes back up (white cursor) |
 | **1 transfer** / **2 transfers** | airports reachable with at most one / two changes of plane (direct flights included), with the counts |
-| **By time: where can I get to, by when?** | only while Live flights is open (a second row): leaving the selected airport at the panel's time, airports light up in the order the earliest real way lands there (the real connections' rules: passenger flights, 45 min – 6 h at each change, up to 3 flights), coloured by time band — within 2 h, 2–4 h, 4–8 h, 8–12 h, over 12 h — each joined to the airport its last flight came from; the summary counts each band and the airports not reached |
 | **Pause** / **Slower** / **Faster** / **Stop** | while a search plays; **Again** replays it when it has ended |
 
 Each airport is joined to the one it was found from; the selected airport's
@@ -176,7 +164,6 @@ All buttons: point + trigger (or pinch / poke with hands), click in the Editor.
 |---|---|
 | Sidebar: Overview … Controls | switch page |
 | Sidebar: **Map view** / **3D view** | close the dashboard and move the airports onto the map / back |
-| Sidebar: **Live flights** | close the dashboard and open the live flights panel |
 | Sidebar: **Timeline** | close the dashboard and open the timeline |
 | Header: **Tour** | start the guided tour |
 | Header: **X** | close the dashboard |
@@ -237,8 +224,8 @@ keep their speed, so pressing again bends them back instead of stopping them
 
 **Dome** (`DomeToggle` + `GeoMapView.SetDome`): you at the centre of the Earth. The Dome / Flat map
 button never covers another panel: it hides while the dashboard is open and sits just
-above the left end of the timeline / Live flights bar while one is open. A timeline or
-Live flights bar opened together with the dashboard docks just under the dashboard.
+above the left end of the timeline bar while one is open. A timeline
+bar opened together with the dashboard docks just under the dashboard.
 The whole globe is around you, `domeRadius` 6 m away, at true scale: every
 airport and route is in its real direction from the Earth's centre (New York
 58° from the map centre, Singapore 93°). Europe is in front of you, its centre
@@ -253,65 +240,6 @@ follow great circles. At 40° only São Paulo is under the floor (logged).
 Everything on it is scaled by domeRadius / the flat map's distance (×3.3) so it
 looks as big as on the flat map. You are first put at the graph centre. Leaving
 the map (B, dashboard, tour) always returns to the flat map next time.
-
-## Live flights (dashboard → Live flights / P)
-
-Every flight of one day on the graph's routes (the busiest day of August 2025,
-Fri 29 Aug: ~25,000), each a small aircraft moving in accelerated time. On the
-map they fly at their real positions (EUROCONTROL tracks where present, else
-the great circle with the real times) and appear / disappear where they cross
-the map's rim; in the 3D layout they fly along the route arcs. Only aircraft in
-the air are drawn. While the panel is open the route arcs are hidden (only the
-aircraft and their real paths show) and the graph shows that month (sizes);
-closing restores both.
-The clock runs on to 06:00 the next morning (the time axis shows the day's name at
-midnight), so a real connection that lands late can still take an early flight;
-times after midnight are marked +1 on the cards.
-
-Colours give the flight phase, from the recorded flight levels: **green**
-climbing, **pale blue** cruising, **lavender** descending (more than 300 ft/min
-up or down counts as climbing / descending); the legend under the panel's chart
-shows how many are in each phase now (`FlightSimulator.colorByPhase` turns it
-off).
-
-**Selecting an aircraft** (TASKS B24): it turns yellow and larger, its whole
-path is drawn, both airports light up and a FLIGHT card shows the route,
-flight level, ground speed, climb / descent rate, off-block and arrival times
-(UTC), how much is flown, operator (ICAO code; "anonymised" where the data
-hides it), aircraft type and whether the path is recorded or approximate. The
-card follows the aircraft and updates twice a second. Airports still take a
-tap first; while the live flights are shown, a tap near the map's busy areas
-usually finds an aircraft rather than a route.
-
-**Real connections** (TASKS B7): while the Live flights panel is open, asking
-for the route to a second airport (hold the trigger / pinch on it, A / X, Shift
-+ click, or by voice) shows a real connection of that day instead of the
-network's fewest-stops route: actual flights (passenger flights only, actual
-off-block and arrival times), each next one leaving 45 min to 6 h after the
-previous one lands at the same airport, at most three flights. The first one
-leaving after the panel's time is shown; its flights are drawn in yellow with
-their paths and the route animates. The card lists the flights with times
-(UTC), the changes and the waiting, the door-to-door time, and a live line
-("Now 16:31: flight 1 of 2, in the air at FL297", "changing at BSL, next flight
-in 38 min"). With no connection that day the network's route is shown with a
-note. Possible, not necessarily bookable (no tickets, alliances, terminals).
-
-| Action (real connection card) | Controller / hands | Editor |
-|---|---|---|
-| Earlier / Later option of the day | **Earlier** / **Later** on the card | click |
-| Play it from ten minutes before it leaves | **Watch** | click |
-| Only one operator for all flights (anonymised ones, ~1 in 5, left out) | **Same airline only** checkbox | click |
-| Close | X on the card, trigger on empty space, or close the panel | X / Esc |
-
-| Action | Controller / hands | Editor |
-|---|---|---|
-| Select an aircraft | point at it, trigger / pinch | click it |
-| Deselect | X on its card, trigger on empty space, or select an airport / route | X / Esc |
-| Play / pause | ▶ on the panel | click, or P |
-| 15 minutes back / forward | ◀ / ▶ | click |
-| Pick a time of day | drag the slider over the chart | drag / click |
-| Speed (15 s/s … 30 min/s) | speed button | click, or [ / ] |
-| Close | **X** | click |
 
 ## Guided tour (dashboard → Tour)
 

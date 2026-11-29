@@ -228,39 +228,3 @@ https://github.com/nvkelso/natural-earth-vector.
 map files contain no EUROCONTROL figures, only the map centre fitted to the
 airports' positions, so they are committed.
 
-## Flight simulation (live flights)
-
-`scripts/build_flight_sim.py` writes `flights_ectrl.json` (gitignored: derived
-from EUROCONTROL data), read by Unity's `FlightSimulator` / `FlightPanel`.
-
-```
-python scripts/build_flight_sim.py [--month 2025-08] [--day busiest | YYYY-MM-DD]
-    [--start 00:00] [--hours 30] [--max-flights 0] [--max-points 30] [--tolerance-km 3]
-    [--points PATH | --no-points]
-```
-
-- Default: every flight between two graph airports along a graph edge whose
-  off-block .. arrival overlaps the busiest day of `--month` (most flights on
-  graph edges by off-block date; Aug 2025: Fri 29 Aug, 24,848 flights).
-- Tracks: `Flight_Points_Actual_<YYYYMM>01_*.csv.gz` of that month, anywhere
-  under `data/raw/eurocontrol/` (e.g. `other/202508/`); read in chunks, only
-  the picked flights kept. `path` per flight: `actual` (the track), `partial`
-  (the track covers only the EUROCONTROL area; the ends to / from the airport
-  are filled along the great circle with the real times), `greatCircle` (no
-  track: great circle, real times, taxi / climb / descent model).
-- Every path is simplified with Douglas-Peucker on the time-synchronised
-  distance (`--tolerance-km`, at most `--max-points`): turns, climbs /
-  descents and stops keep their points.
-- `t`, `dep`, `arr`: seconds from `startEpoch` (Unix time, UTC); `dep` / `arr`
-  are the flight's actual off-block and arrival times (they match the flight
-  list exactly); `fl`: flight level (100 ft); `hdg`: course to the next point
-  (degrees from true north).
-- `op`: ICAO operator code (`ZZZ` = anonymised by EUROCONTROL, ~19% of
-  passenger flights); `type`: ICAO aircraft type; `seg`: STATFOR market segment
-  (Mainline, Lowcost, Regional Aircraft, Charter = passenger flights, used by
-  the real connections; All-Cargo, Business Aviation, ... are not).
-- The window is 30 h by default: the day plus 6 h of the next morning, so a real
-  connection (Unity's ConnectionSearch) that lands late in the evening can still
-  take a flight after midnight. Connections still start on the day itself.
-- Fri 29 Aug 2025 with the next morning: 28,548 flights, ~21 MB (24 h alone:
-  24,848 flights, ~18 MB).

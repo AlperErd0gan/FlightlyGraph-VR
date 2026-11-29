@@ -39,7 +39,6 @@ public static class ControlsHelp
         R("City groups on / off", "Clusters page", "same", "C"),
         R("Map / 3D view", "B (or dashboard: Map view)", "dashboard: Map view", "M"),
         R("Map: flat / dome", "Dome button (on the map)", "same", "G"),
-        R("Live flights", "dashboard: Live flights", "same", "P, [ / ] speed"),
         R("Go to graph centre", "R3 (right stick click)", "Controls page button", "H"),
         R("Start screen (Home)", "Home on left wrist (turn it to you)", "same", "Home (lower left) or Home key"),
         Section("Panels"),
@@ -47,9 +46,7 @@ public static class ControlsHelp
         R("Change the month", "drag slider, Prev / Next", "same", "drag / click"),
         R("Open / close a city", "trigger on city / its label", "pinch on it", "click"),
         R("Close the info card", "X on the card", "same", "X / Esc"),
-        R("Graph search (BFS / DFS / by time)", "bar under an airport's card", "same", "click"),
-        R("Aircraft details (live flights)", "point + trigger on it", "point + pinch", "click"),
-        R("Real connection (live flights)", "route to a 2nd airport", "same", "Shift + click"),
+        R("Graph search (BFS / DFS)", "bar under an airport's card", "same", "click"),
         R("Reduce motion (comfort)", "Controls page button", "same", "click"),
     };
 
@@ -58,7 +55,7 @@ public static class ControlsHelp
     {
         ("\"help\"", "lists what you can say"),
         ("\"show Istanbul\" · \"find FRA\" · \"London\"", "selects the airport, turns you to it"),
-        ("\"route from London to Ankara\"", "fewest stops; real flights with Live flights"),
+        ("\"route from London to Ankara\"", "fewest stops"),
         ("\"describe\" · \"what is this\"", "tells about the selection"),
         ("\"clear\" · \"close\"", "clears the selection"),
         ("\"regional view\" · \"top routes\"", "view mode"),
@@ -67,7 +64,6 @@ public static class ControlsHelp
         ("\"play\" · \"show April 2020\" · \"all months\"", "timeline"),
         ("\"open dashboard\" · \"open insights\"", "dashboard and its pages"),
         ("\"group cities\" · \"ungroup cities\"", "city groups"),
-        ("\"live flights\" · \"faster\" · \"stop the flights\"", "flight simulation"),
         ("\"go to the centre\"", "same as R3"),
         ("\"start tour\" · \"next\" · \"stop tour\"", "guided tour"),
         ("\"stop\" · \"quiet\"", "stops speech and the timeline"),

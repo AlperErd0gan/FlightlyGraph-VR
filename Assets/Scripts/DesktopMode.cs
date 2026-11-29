@@ -17,7 +17,7 @@ using UnityEngine.UI;
 ///   (XRGraphInput, HandTeleport, FlyCamera);
 /// - shows Menu and Home buttons in the lower left corner, the desktop counterpart of the
 ///   wrist buttons (hidden on the start screen and during the tour, like them).
-/// Panels, voice (hold N), map, timeline, live flights, tour and the room's walls work as in VR.
+/// Panels, voice (hold N), map, timeline, tour and the room's walls work as in VR.
 /// </summary>
 public class DesktopMode : MonoBehaviour
 {

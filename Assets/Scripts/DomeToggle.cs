@@ -8,7 +8,7 @@ using UnityEngine.UI;
 /// brings the flat map back (B / the dashboard always open the flat map). Only for the
 /// EUROCONTROL graph (*_ectrl files): the other datasets are worldwide. G does the same in the
 /// Editor. It never covers another panel: hidden while the dashboard is open, and docked just
-/// above the left end of the timeline / Live flights bar while one of them is open (the head
+/// above the left end of the timeline bar while one of them is open (the head
 /// offset below sits inside the bars' footprint). Self-contained: it adds itself when the scene
 /// has a GraphLoader.
 /// </summary>
@@ -24,7 +24,7 @@ public class DomeToggle : MonoBehaviour
     public Vector3 offset = new Vector3(-0.28f, -0.3f, 0.75f);
     [Tooltip("How quickly the button follows the head (higher = snappier).")]
     public float follow = 4f;
-    [Tooltip("Gap (m) between the button and the top edge of the timeline / Live flights bar it docks to.")]
+    [Tooltip("Gap (m) between the button and the top edge of the timeline bar it docks to.")]
     public float dockGap = 0.015f;
     [Tooltip("Beyond this distance from its spot (m), e.g. after a teleport, the button jumps instead of gliding.")]
     public float snapDistance = 0.5f;
@@ -35,7 +35,6 @@ public class DomeToggle : MonoBehaviour
     private float nextLookup;
     private float nextPanelLookup;
     private DataDashboard dashboard;
-    private FlightPanel flights;
     private TimelinePanel timeline;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -83,11 +82,10 @@ public class DomeToggle : MonoBehaviour
             nextLookup = Time.unscaledTime + 1f;
             map = FindFirstObjectByType<GeoMapView>(); // added at runtime by the dashboard
         }
-        if ((dashboard == null || flights == null || timeline == null) && Time.unscaledTime >= nextPanelLookup)
+        if ((dashboard == null || timeline == null) && Time.unscaledTime >= nextPanelLookup)
         {
             nextPanelLookup = Time.unscaledTime + 1f;
             if (dashboard == null) dashboard = FindFirstObjectByType<DataDashboard>();
-            if (flights == null) flights = FindFirstObjectByType<FlightPanel>();
             if (timeline == null) timeline = FindFirstObjectByType<TimelinePanel>();
         }
         // Shown also mid-way through flat <-> dome (so it can be turned around); hidden over the dashboard.
@@ -104,10 +102,9 @@ public class DomeToggle : MonoBehaviour
         Place(false);
     }
 
-    /// <summary>The open timeline / Live flights bar, or null.</summary>
+    /// <summary>The open timeline bar, or null.</summary>
     private RectTransform OpenBar()
     {
-        if (flights != null && flights.IsOpen && flights.Panel != null) return flights.Panel;
         if (timeline != null && timeline.IsOpen && timeline.Panel != null) return timeline.Panel;
         return null;
     }

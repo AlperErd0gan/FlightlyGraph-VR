@@ -43,7 +43,7 @@ public class GraphSelector : MonoBehaviour
     public event Func<Collider, bool> ColliderClicked;
     /// <summary>
     /// A click / tap along a ray that hit no airport, offered before the routes are tested;
-    /// a handler returns true to take it (FlightSimulator picks aircraft this way).
+    /// a handler returns true to take it (an extension point; none in this version).
     /// </summary>
     public event Func<Ray, bool> RayClicked;
 
@@ -370,7 +370,7 @@ public class GraphSelector : MonoBehaviour
 
     /// <summary>
     /// Lights up two airports and dims everything else, as the backdrop for something drawn
-    /// over the graph (a selected aircraft: FlightSimulator). Not a selection: raises no
+    /// over the graph . Not a selection: raises no
     /// event; any selection or ClearSelection replaces it.
     /// </summary>
     public void HighlightAirports(GraphNode a, GraphNode b)

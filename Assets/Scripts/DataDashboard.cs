@@ -44,8 +44,6 @@ public class DataDashboard : MonoBehaviour
     public GraphRecenter recenter;
     [Tooltip("Geographic view (map of Europe), switched from the sidebar. Found in the scene if unset; added to this object if the scene has none.")]
     public GeoMapView geoMap;
-    [Tooltip("Live flights (flight simulation panel), opened from the sidebar. Found in the scene if unset; added to this object if the scene has none.")]
-    public FlightPanel flights;
     [Tooltip("Selecting an airport while the dashboard is open switches to the Selected page.")]
     public bool followSelection = true;
     [Tooltip("Picking an airport (Find, Airports, Insights) turns you (the XR Origin) to face it.")]
@@ -103,7 +101,6 @@ public class DataDashboard : MonoBehaviour
     private Image periodChipBack;
     private TextMeshProUGUI datasetText;
     private TextMeshProUGUI mapButtonLabel;
-    private Button flightsButton;
     // Controls page: the voice commands instead of the buttons.
     private bool controlsVoice;
     private readonly Dictionary<Tab, NavItem> nav = new Dictionary<Tab, NavItem>();
@@ -139,8 +136,6 @@ public class DataDashboard : MonoBehaviour
         if (recenter == null) recenter = gameObject.AddComponent<GraphRecenter>();
         if (geoMap == null) geoMap = FindFirstObjectByType<GeoMapView>();
         if (geoMap == null) geoMap = gameObject.AddComponent<GeoMapView>();
-        if (flights == null) flights = FindFirstObjectByType<FlightPanel>();
-        if (flights == null) flights = gameObject.AddComponent<FlightPanel>();
 
         toggleAction = new InputAction("Toggle Dashboard", InputActionType.Button);
         toggleAction.AddBinding("<XRController>{LeftHand}/{MenuButton}");
@@ -262,7 +257,6 @@ public class DataDashboard : MonoBehaviour
         UISounds.Play(UISounds.Open, canvas.transform.position);
         UpdateDatasetText();
         if (mapButtonLabel != null) mapButtonLabel.text = geoMap.IsMap ? "3D view" : "Map view";
-        if (flightsButton != null) flightsButton.interactable = flights.Available;
         Show(current);
     }
 
@@ -322,7 +316,7 @@ public class DataDashboard : MonoBehaviour
         float y = 140f;
         y = NavGroup(root, "EXPLORE", ExploreTabs, y);
         NavGroup(root, "TOOLS", ToolTabs, y + 10f);
-        // Actions, bottom up: Timeline, Live flights, Map view.
+        // Actions, bottom up: Timeline, Map view.
         const float actionHeight = 38f;
         const float actionStep = actionHeight + 5f;
         if (timeline != null)
@@ -330,14 +324,9 @@ public class DataDashboard : MonoBehaviour
             UIKit.Button(root, "Timeline", OpenTimeline, 20f, Size.y - Pad - actionHeight, SideWidth - 40f, actionHeight,
                          UIKit.ButtonStyle.Primary, UIKit.BodySize, UIIcon.Shape.Timeline);
         }
-        if (flights != null)
-        {
-            flightsButton = UIKit.Button(root, "Live flights", OpenFlights, 20f, Size.y - Pad - actionHeight - actionStep, SideWidth - 40f,
-                                         actionHeight, UIKit.ButtonStyle.Secondary, UIKit.BodySize, UIIcon.Shape.Plane);
-        }
         if (geoMap != null)
         {
-            Button map = UIKit.Button(root, "Map view", ToggleMap, 20f, Size.y - Pad - actionHeight - 2f * actionStep, SideWidth - 40f,
+            Button map = UIKit.Button(root, "Map view", ToggleMap, 20f, Size.y - Pad - actionHeight - actionStep, SideWidth - 40f,
                                       actionHeight, UIKit.ButtonStyle.Secondary, UIKit.BodySize, UIIcon.Shape.Globe);
             mapButtonLabel = map.GetComponentInChildren<TextMeshProUGUI>();
         }
@@ -394,14 +383,6 @@ public class DataDashboard : MonoBehaviour
     {
         Close();
         timeline.Open();
-    }
-
-    // Closes the dashboard first: it would hide the aircraft.
-    private void OpenFlights()
-    {
-        if (!flights.Available) return;
-        Close();
-        flights.Open();
     }
 
     // Closes the dashboard first: it would hide the map and the airports' flight.
