@@ -1,5 +1,8 @@
 using System.Collections.Generic;
+using System.IO;
+using System.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.Video;
 
 /// <summary>
 /// The start screen's surroundings (intro / loading screen): the scene is a little dim and aircraft fly
@@ -70,6 +73,30 @@ public class StartAmbience : MonoBehaviour
     public float introSeconds = 7f;
     [Tooltip("Sides of the fuselage (more = rounder, more triangles).")]
     public int planeDetail = 20;
+
+    [Header("Background video (B40)")]
+    [Tooltip("A slow looping video in the sky behind the aircraft (the skybox is swapped while the start screen is up). " +
+             "Only used when the file below exists; with Dim scene off it is not shown.")]
+    public bool useBackgroundVideo = true;
+    [Tooltip("File in StreamingAssets (MP4, H.265 / H.264, no sound needed). See docs/intro_video_prompt.md.")]
+    public string backgroundVideo = "intro_background.mp4";
+    [Tooltip("The video fills this part of the sky (degrees wide, high), in front of the user when the screen opens; outside it is black.")]
+    public Vector2 videoFieldOfView = new Vector2(120f, 68f);
+    [Tooltip("Degrees the window sits above the horizon.")]
+    public float videoPitch = 4f;
+    [Tooltip("Degrees over which the edges of the window fade to black.")]
+    public float videoEdgeSoftness = 18f;
+    [Range(0f, 1.5f)]
+    [Tooltip("Brightness of the video (it fades in and out with the rest of the start screen).")]
+    public float videoBrightness = 0.8f;
+
+    [Header("Intro sound")]
+    [Tooltip("A quiet, slow pad (generated, no audio file) under the start screen: fades in with it, out when the user starts. " +
+             "The Wit welcome is spoken over it.")]
+    public bool introSound = true;
+    [Range(0f, 1f)]
+    [Tooltip("Volume of the pad (kept low so the spoken welcome stays clear).")]
+    public float introSoundVolume = 0.18f;
 
     [Header("Motion")]
     [Tooltip("Turning speed (deg/s) of the shell. 0 = it stands still (turning it around the head feels like vertigo).")]
@@ -143,6 +170,11 @@ public class StartAmbience : MonoBehaviour
     private float[] lightIntensity;
     private float ambientIntensity, reflectionIntensity;
     private Material skyOriginal, skyDimmed;
+    // Background video (B40).
+    private VideoPlayer videoPlayer;
+    private RenderTexture videoTexture;
+    private Material videoSky;
+    private bool videoReady, videoFailed;
     private bool dimmed;
     private float dimAmount;
 
@@ -153,6 +185,7 @@ public class StartAmbience : MonoBehaviour
 
         bool reduce = Comfort.ReduceMotion;
         float dt = Time.unscaledDeltaTime;
+        UpdateSound(dt);
         if (!built)
         {
             // Not built yet (graph still loading): the scene already dims, so the screen does not flash later.
@@ -170,6 +203,7 @@ public class StartAmbience : MonoBehaviour
             visible = Mathf.MoveTowards(visible, 0f, dt / Mathf.Max(0.05f, fadeOutSeconds));
         }
         ApplyDim(visible);
+        UpdateVideo(reduce);
         if (visible <= 0f && !Wanted)
         {
             SetShown(false);
@@ -715,6 +749,7 @@ public class StartAmbience : MonoBehaviour
             if (skyDimmed.HasProperty("_Exposure")) skyDimmed.SetFloat("_Exposure", skyOriginal.GetFloat("_Exposure") * k);
             else if (skyDimmed.HasProperty("_Tint")) skyDimmed.SetColor("_Tint", skyOriginal.GetColor("_Tint") * k);
         }
+        if (videoSky != null && videoReady) videoSky.SetFloat("_Brightness", videoBrightness * Mathf.SmoothStep(0f, 1f, amount));
     }
 
     private void CaptureDim()
@@ -732,6 +767,7 @@ public class StartAmbience : MonoBehaviour
             skyDimmed = new Material(skyOriginal) { name = "Start Ambience Sky (runtime)" };
             RenderSettings.skybox = skyDimmed;
         }
+        StartVideo();
     }
 
     private void RestoreDim()
@@ -743,6 +779,7 @@ public class StartAmbience : MonoBehaviour
         }
         RenderSettings.ambientIntensity = ambientIntensity;
         RenderSettings.reflectionIntensity = reflectionIntensity;
+        StopVideo(); // before the skybox goes back: it may be the one in use
         if (skyDimmed != null)
         {
             RenderSettings.skybox = skyOriginal;
@@ -752,8 +789,189 @@ public class StartAmbience : MonoBehaviour
         lights = null;
     }
 
+    // ---- Background video (B40) ------------------------------------------------------
+
+    /// <summary>
+    /// Prepares the video; the sky is swapped for the video window once it is ready (OnVideoPrepared). Nothing
+    /// changes when the file is missing or fails (no video, the start screen is as before).
+    /// </summary>
+    private void StartVideo()
+    {
+        if (!useBackgroundVideo || videoFailed || videoPlayer != null || string.IsNullOrEmpty(backgroundVideo)) return;
+        string path = Path.Combine(Application.streamingAssetsPath, backgroundVideo);
+#if !UNITY_ANDROID || UNITY_EDITOR
+        if (!File.Exists(path)) { videoFailed = true; return; }
+#endif
+        Shader shader = Shader.Find("FlightlyVR/SkyVideo");
+        if (shader == null)
+        {
+            videoFailed = true;
+            Debug.LogWarning("StartAmbience: shader FlightlyVR/SkyVideo not found; no background video.");
+            return;
+        }
+        videoTexture = new RenderTexture(1920, 1080, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "Start Ambience Video" };
+        videoSky = new Material(shader) { name = "Start Ambience Video Sky (runtime)" };
+        videoSky.SetTexture("_MainTex", videoTexture);
+        videoSky.SetVector("_Fov", new Vector4(videoFieldOfView.x, videoFieldOfView.y, 0f, 0f));
+        videoSky.SetFloat("_Pitch", videoPitch);
+        videoSky.SetFloat("_Soft", videoEdgeSoftness);
+        videoSky.SetFloat("_Brightness", 0f);
+        Camera cam = Camera.main;
+        videoSky.SetFloat("_Yaw", cam != null ? cam.transform.eulerAngles.y : 0f); // in front of the user now
+
+        var go = new GameObject("Start Ambience Video");
+        go.transform.SetParent(transform, false);
+        videoPlayer = go.AddComponent<VideoPlayer>();
+        videoPlayer.playOnAwake = false;
+        videoPlayer.source = VideoSource.Url;
+        videoPlayer.url = path;
+        videoPlayer.isLooping = true;
+        videoPlayer.skipOnDrop = true;
+        videoPlayer.audioOutputMode = VideoAudioOutputMode.None;
+        videoPlayer.renderMode = VideoRenderMode.RenderTexture;
+        videoPlayer.targetTexture = videoTexture;
+        videoPlayer.prepareCompleted += OnVideoPrepared;
+        videoPlayer.errorReceived += OnVideoError;
+        videoPlayer.Prepare();
+    }
+
+    private void OnVideoPrepared(VideoPlayer source)
+    {
+        if (videoSky == null) return;
+        if (!dimmed) { StopVideo(); return; } // the screen closed while it was preparing
+        source.Play();
+        videoReady = true;
+        RenderSettings.skybox = videoSky;
+        Debug.Log($"StartAmbience: background video {backgroundVideo} ({source.width} x {source.height}, {source.frameRate:F0} fps)");
+    }
+
+    private void OnVideoError(VideoPlayer source, string message)
+    {
+        Debug.LogWarning($"StartAmbience: background video failed ({message}); continuing without it.");
+        videoFailed = true;
+        if (dimmed && skyDimmed != null) RenderSettings.skybox = skyDimmed;
+        StopVideo();
+    }
+
+    /// <summary>Reduce motion: the video stands still on a frame; else it plays.</summary>
+    private void UpdateVideo(bool reduce)
+    {
+        if (videoPlayer == null || !videoReady) return;
+        if (reduce) { if (videoPlayer.isPlaying && videoPlayer.frame >= 1) videoPlayer.Pause(); }
+        else if (!videoPlayer.isPlaying) videoPlayer.Play();
+    }
+
+    private void StopVideo()
+    {
+        videoReady = false;
+        if (videoPlayer != null)
+        {
+            videoPlayer.prepareCompleted -= OnVideoPrepared;
+            videoPlayer.errorReceived -= OnVideoError;
+            videoPlayer.Stop();
+            Destroy(videoPlayer.gameObject);
+            videoPlayer = null;
+        }
+        // The skybox goes back to the original (RestoreDim) or the dimmed copy (OnVideoError) first.
+        if (RenderSettings.skybox == videoSky && videoSky != null) RenderSettings.skybox = skyDimmed != null ? skyDimmed : skyOriginal;
+        if (videoSky != null) { Destroy(videoSky); videoSky = null; }
+        if (videoTexture != null) { videoTexture.Release(); Destroy(videoTexture); videoTexture = null; }
+    }
+
+    // ---- Intro sound ---------------------------------------------------------------------
+
+    private const int PadRate = 22050;
+    private const float PadSeconds = 8f;
+    private Task<float[]> padTask;
+    private AudioClip padClip;
+    private bool padIsAsset;   // loaded from Resources: not ours to destroy
+    private AudioSource padSource;
+    private float soundLevel;
+
+    private void Start()
+    {
+        // The samples are computed off the main thread (a few million sine evaluations), the clip is made when they are there.
+        // Resources/IntroPad (any looping clip) replaces the generated pad when it exists.
+        if (introSound && Resources.Load<AudioClip>("IntroPad") == null) padTask = Task.Run(PadSamples);
+    }
+
+    /// <summary>
+    /// A calm A-minor pad: a few sine partials, each with a twin a quarter hertz away (a slow beat) and a slow swell.
+    /// Every frequency and every swell completes whole cycles in the 8 s clip, so it loops without a click.
+    /// </summary>
+    private static float[] PadSamples()
+    {
+        int n = Mathf.RoundToInt(PadRate * PadSeconds);
+        var data = new float[n];
+        double[] hz = { 110.0, 165.0, 220.0, 330.0, 440.0, 660.0 };
+        double[] amp = { 0.34, 0.22, 0.18, 0.10, 0.06, 0.03 };
+        int[] swell = { 1, 2, 1, 3, 2, 4 };          // swells per clip
+        double[] phase = { 0.0, 1.3, 2.1, 0.7, 4.0, 5.2 };
+        float peak = 0f;
+        for (int i = 0; i < n; i++)
+        {
+            double t = i / (double)PadRate;
+            double sum = 0.0;
+            for (int p = 0; p < hz.Length; p++)
+            {
+                double envelope = 0.65 + 0.35 * System.Math.Sin(2.0 * System.Math.PI * swell[p] * t / PadSeconds + phase[p]);
+                double tone = System.Math.Sin(2.0 * System.Math.PI * hz[p] * t + phase[p])
+                            + System.Math.Sin(2.0 * System.Math.PI * (hz[p] + 0.25) * t);
+                sum += amp[p] * envelope * tone;
+            }
+            data[i] = (float)sum;
+            peak = Mathf.Max(peak, Mathf.Abs(data[i]));
+        }
+        float scale = peak > 0f ? 0.8f / peak : 1f;
+        for (int i = 0; i < n; i++) data[i] *= scale;
+        return data;
+    }
+
+    /// <summary>Follows Wanted: fades in (like the screen), plays in a loop, fades out and stops.</summary>
+    private void UpdateSound(float dt)
+    {
+        if (!introSound) { if (padSource != null && padSource.isPlaying) padSource.Stop(); return; }
+        if (padClip == null)
+        {
+            AudioClip asset = Resources.Load<AudioClip>("IntroPad");
+            if (asset != null)
+            {
+                padClip = asset;
+                padIsAsset = true;
+                padTask = null;
+            }
+            else
+            {
+                if (padTask == null || !padTask.IsCompleted) return;
+                if (padTask.IsFaulted) { padTask = null; introSound = false; return; }
+                padClip = AudioClip.Create("Start Ambience Pad", padTask.Result.Length, 1, PadRate, false);
+                padClip.SetData(padTask.Result, 0);
+                padTask = null;
+            }
+        }
+        soundLevel = Mathf.MoveTowards(soundLevel, Wanted ? 1f : 0f, dt / Mathf.Max(0.05f, Wanted ? fadeInSeconds : fadeOutSeconds));
+        if (soundLevel <= 0f)
+        {
+            if (padSource != null && padSource.isPlaying) padSource.Stop();
+            return;
+        }
+        if (padSource == null)
+        {
+            var go = new GameObject("Start Ambience Sound");
+            go.transform.SetParent(transform, false);
+            padSource = go.AddComponent<AudioSource>();
+            padSource.clip = padClip;
+            padSource.loop = true;
+            padSource.playOnAwake = false;
+            padSource.spatialBlend = 0f; // in the head, not at a place: it is the room's tone
+        }
+        padSource.volume = introSoundVolume * Mathf.SmoothStep(0f, 1f, soundLevel);
+        if (!padSource.isPlaying) padSource.Play();
+    }
+
     private void OnDestroy()
     {
+        if (padClip != null && !padIsAsset) Destroy(padClip);
         if (dimmed) RestoreDim();
         if (shell != null) Destroy(shell.gameObject);
         if (starMaterial != null) Destroy(starMaterial);

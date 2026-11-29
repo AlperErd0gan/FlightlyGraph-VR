@@ -317,3 +317,18 @@ brightens the ribbon in a moving comet pattern, so there is no extra geometry an
 - Off with Reduce motion. Dimmed together with the routes while live flights are shown.
 - The edge material must use the updated `EdgeRibbon.shader`; **magenta edges mean it failed to compile**
   (see the Console). `_FlowAmount` 0 draws exactly the old ribbon.
+
+## 14. Start screen: background video and sound (TASKS B40)
+
+Both live in `StartAmbience`, which `StartPanel` adds at runtime; no scene setup.
+
+- **Sound** (`introSound`, `introSoundVolume` 0.18): `Assets/Resources/IntroPad.wav` (a quiet A-minor pad, 8 s, loops
+  without a click; replace it with any looping clip of the same name to change the sound; if the file is missing the same
+  pad is generated at start), fading in with the start screen and out when the user starts. The Wit welcome is spoken over it,
+  so keep it low. It is in the head (not at a place).
+- **Video** (`useBackgroundVideo`): put `intro_background.mp4` into `Assets/StreamingAssets/`. A flat 16:9 clip is
+  shown as a window in the skybox (`Assets/Shaders/SkyVideo.shader`, 120 x 68 degrees in front of the user, black
+  outside) while the start screen is up. Without the file nothing changes. How to make the clip (tool, prompts,
+  checklist): `docs/intro_video_prompt.md`. Needs `dimScene` on.
+- Test on Windows: sound level against the welcome voice, picture orientation, brightness against the aircraft.
+  Quest: see the notes in `docs/intro_video_prompt.md` (StreamingAssets video on Android, frame time).
