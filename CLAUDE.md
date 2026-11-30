@@ -105,7 +105,7 @@ without it), Gemini Live API over a raw `ClientWebSocket`.
 
 - `docs/unity_setup_notes.md`: scene setup per feature (incl. Gemini key setup).
 - `docs/CONTROLS.md`: every control per panel.
-- `TASKS.md` / `PROGRESS.md`: task list and log.
+- `TASKS.md`: task list.
 
 ## Style
 

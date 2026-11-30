@@ -42,6 +42,15 @@ tour and the graph's opening animation after it have ended (`StartPanel.geminiAf
 added at runtime, so to turn this off add a `StartPanel` component to the scene and untick
 it before Play.
 
+The start panel (under the choices) and the dashboard (bottom right) name the data
+source: EUROCONTROL for the `*_ectrl` files, else OpenFlights (`Data/DataSource.cs`).
+
+In the ExpoHall scene (after the hall's Build Details or Update Posters step),
+standing in front of a poster for 0.6 s opens what it names (a dashboard page, the
+map, live flights or the guided tour) and its text lights up; step away and back to
+open it again (`BoothStation`; off while the start screen is up and during the tour).
+Booth counters only show names.
+
 ## Graph (nothing open)
 
 | Action | Controller | Hands | Editor |
@@ -84,12 +93,15 @@ fade.
 The short trigger / long trigger split on empty space: shorter than 0.35 s is a
 tap (route pick or clear), longer starts the hand teleport.
 
-The scene's floor is a room (`MovementBounds`, adds itself to the scene):
-see-through grid walls (3 m high) stand on the edges of the floor
+A grid dome stands on the scene's floor (`MovementBounds`, adds itself to the
+scene): round at the top, it meets the floor on its edges and corners
 (`GraphLoader.floor`, else the largest teleport area). Teleports, thumbstick
-and walking through a wall put you back inside; a wall shows only
-when you come within 1.5 m of it. The graph's centre is kept inside too:
-0.5 m from the walls, between 0.3 m above the floor and the walls' top.
+and walking through it put you back inside. It shows faintly while playing, and
+the side you come within 1.5 m of gets brighter. The graph's centre is kept
+inside too: 0.5 m from the edges, between 0.3 m and 3 m above the floor.
+On a round floor (the ExpoHall) the limit is a circle 0.6 m inside its edge, and
+the dome shows only on the side you come near. Going to the graph centre moves
+the whole room with its floor.
 
 Going to the graph centre teleports you (not the graph) to its centre and
 turns you to its front (the biggest hub), in one jump. With
@@ -337,6 +349,11 @@ the tour switches the stream off.
 
 While the tour runs, everything else (selection, dashboard, view mode, timeline,
 city groups, teleport) is locked so the demo cannot be derailed.
+
+In the ExpoHall (scene with poster stations) the tour jumps you from poster to poster
+and turns you to face each one before its steps: FlightlyVR, Airports, Map and 3D,
+Connections, Voice, Guided tour. You stay where it ends. Turn off with
+`GuidedTour.visitPosters`.
 Looking around and moving stay free: your head and your steps in the headset;
 in the Desktop condition the mouse look, W A S D and the scroll wheel (only the
 double-click glide, like teleporting, waits for the tour to end).

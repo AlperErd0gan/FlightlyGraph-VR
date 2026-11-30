@@ -314,7 +314,7 @@ public class StartPanel : MonoBehaviour
     private void UpdateAmbience()
     {
         if (!ambience) return;
-        if (ambient == null) ambient = gameObject.AddComponent<StartAmbience>();
+        if (ambient == null && !TryGetComponent(out ambient)) ambient = gameObject.AddComponent<StartAmbience>(); // one set up in the scene wins
         ambient.Wanted = !started && (IsOpen || introPlaying);
         if (!graph.IsLoaded) { ambient.Progress = 0f; return; }
         if (loadedAt < 0f) loadedAt = Time.unscaledTime;
@@ -530,6 +530,8 @@ public class StartPanel : MonoBehaviour
         statusText = UIKit.Text(homePage, "", UIKit.SmallSize, UIKit.AccentColor, Pad, 600f, w, 30f, TextAlignmentOptions.Center);
         UIKit.Text(homePage, StudyCondition.Text("Point and pull the trigger to choose", "Click to choose"), UIKit.SmallSize, UIKit.MutedTextColor,
                    Pad, 640f, w, 30f, TextAlignmentOptions.Center);
+        // Data source, under the choices.
+        UIKit.Text(homePage, DataSource.Credit(graph), 15f, UIKit.MutedTextColor, Pad, 684f, w, 24f, TextAlignmentOptions.Center);
 
         controlsPage = UIKit.NewRect("Controls", root);
         UIKit.Stretch(controlsPage);

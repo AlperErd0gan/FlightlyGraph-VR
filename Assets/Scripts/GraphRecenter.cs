@@ -81,14 +81,18 @@ public class GraphRecenter : MonoBehaviour
         Recentered?.Invoke();
     }
 
-    /// <summary>Moves every teleport area / anchor (each object once, even if nested) by dy; returns how many moved.</summary>
+    /// <summary>Moves every teleport area / anchor (each object once, even if nested) by dy; returns how many moved.
+    /// A floor inside a room (e.g. the ExpoHall) moves with the whole room, never the graph or the rig.</summary>
     private static int MoveFloors(float dy)
     {
         int moved = 0;
         var floors = new HashSet<Transform>();
         foreach (BaseTeleportationInteractable floor in FindObjectsByType<BaseTeleportationInteractable>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
-            floors.Add(floor.transform);
+            Transform t = floor.transform;
+            while (t.parent != null && t.parent.GetComponentInChildren<GraphLoader>(true) == null
+                   && t.parent.GetComponentInChildren<XROrigin>(true) == null) t = t.parent;
+            floors.Add(t);
         }
         foreach (Transform t in floors)
         {

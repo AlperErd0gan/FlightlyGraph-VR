@@ -320,20 +320,51 @@ brightens the ribbon in a moving comet pattern, so there is no extra geometry an
 
 ## 14. Start screen: background video and sound (TASKS B40)
 
-Both live in `StartAmbience`, which `StartPanel` adds at runtime; no scene setup.
+Both live in `StartAmbience`, which `StartPanel` adds at runtime; no scene setup. To change its settings, add a
+`StartAmbience` component to the same GameObject as `StartPanel`; that one is used.
+
+- **Aircraft** (`showAircraft`, off): the flying aircraft and trails around the user.
+- **Sound once** (`introSoundLoop`, off): plays once per opening of the start screen, last 3 s fade out.
+- **Video shape** (`keepVideoShape`, on): the clip plays at its own resolution and the screen / window takes its shape.
+- **Film screen** (`videoOnScreen`, on): the video plays on a screen, not in the sky. Order: `videoScreen`, else an
+  active object named `VideoScreen` (a **Quad**; it keeps its own material outside the start screen), else a screen made
+  `screenDistance` 21 m in front of the user, `screenWidth` 12 m, centre `screenCenterHeight` 6.5 m above the floor,
+  removed when the start screen closes. For a build add `Universal Render Pipeline/Unlit` (and `FlightlyVR/SkyVideo`
+  if the sky window is used) to Always Included Shaders. `hideScreenWhenIdle` (on): a scene screen is hidden while
+  no video plays on it.
+- **Hall TVs** (`ExpoScreens`, add it to a scene object): one looping video (`clip`, else the `video` file in StreamingAssets) on every object whose
+  name starts with `ExpoTV_` (or the renderers in `screens`); paused during the start screen and with Reduce motion.
 
 - **Sound** (`introSound`, `introSoundVolume` 0.18): `Assets/Resources/IntroPad.wav` (a quiet A-minor pad, 8 s, loops
   without a click; replace it with any looping clip of the same name to change the sound; if the file is missing the same
   pad is generated at start), fading in with the start screen and out when the user starts. The Wit welcome is spoken over it,
   so keep it low. It is in the head (not at a place).
-- **Video** (`useBackgroundVideo`): put `intro_background.mp4` into `Assets/StreamingAssets/`. A flat 16:9 clip is
-  shown as a window in the skybox (`Assets/Shaders/SkyVideo.shader`, 120 x 68 degrees in front of the user, black
+- **Video** (`useBackgroundVideo`): put `intro_background.mp4` into `Assets/StreamingAssets/`. With `videoOnScreen`
+  off the clip is shown as a window in the skybox (`Assets/Shaders/SkyVideo.shader`, 120 x 68 degrees in front of the user, black
   outside) while the start screen is up. Without the file nothing changes. How to make the clip (tool, prompts,
   checklist): `docs/intro_video_prompt.md`. Needs `dimScene` on.
 - Test on Windows: sound level against the welcome voice, picture orientation, brightness against the aircraft.
   Quest: see the notes in `docs/intro_video_prompt.md` (StreamingAssets video on Android, frame time).
 
-## 15. Live stream (TASKS B41)
+## 15. Play area dome (TASKS B43)
+
+`MovementBounds` adds itself; no scene setup, keep the rectangular floor. A grid dome stands on the floor's edges:
+round at the top, square with corners at the floor. It keeps the viewer and the graph's centre inside. Faint while
+playing, brighter on the side you come near; far from the sides it is hidden during the start screen and in the
+geographic Dome view. Settings: `domeHeight`, `gridSpacing`, `rings`, `roomAlpha`, `showRoom`.
+
+Round floor (`detectRoundFloor`, e.g. the ExpoHall): limits become a circle `roundInset` (0.6 m) inside the edge, the
+dome is at most `roundDomeMaxHeight` (11 m) high and shows only near the side.
+
+The rig is put back on the floor when it is more than `maxRiseAboveFloor` (6.5 m, so the ExpoHall's 5 m mezzanine is allowed) above it or 0.5 m below it.
+
+ExpoHall posters (`BoothStation`): the Windows-only editor steps **Tools > ExpoHall > Build Details** / **Update
+Posters** add one to each poster totem. Settings: `target`, `title`, `standPoint`, `radius`, `dwellSeconds`.
+`BoothStation.Enabled = false` turns all of them off; the game never sets it, so they also open during study tasks.
+**Update Poster Shots** puts in-game pictures on the posters; they show the loaded flight data, so
+`Assets/ExpoHall/Screenshots` must never go into git. The hall model and its editor scripts are not in this repo.
+
+## 16. Live stream (TASKS B41)
 
 Off by default: tick **Live Stream** on `DataDashboard`, or start a build with `-stream`.
 `LiveFlights` is then added at runtime; no other scene setup and no Player

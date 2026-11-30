@@ -22,6 +22,10 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 /// Every sentence is built from the loaded data, so the tour works with any dataset;
 /// steps whose data is missing (no time axis, no clusters) are skipped.
 /// Next skips to the next step, Stop ends the tour.
+/// In a hall with posters (BoothStation components) the tour is walked: the viewer is moved in front of a poster
+/// and faces it before that stop's steps run (ring order: FlightlyVR = 1, 3, 4; Airports = 2; Map and 3D = 5;
+/// Connections = 6; Voice = 7; Guided tour = 8). The viewer stays where the tour ends. Without posters, or with
+/// visitPosters off, the steps run where the viewer stands, in the order above.
 /// </summary>
 public class GuidedTour : MonoBehaviour
 {
@@ -41,6 +45,12 @@ public class GuidedTour : MonoBehaviour
     public float speechStartTimeout = 8f;
     [Tooltip("Each step stays at least this long, and at least as long as reading its caption takes (s).")]
     public float minStepSeconds = 4f;
+
+    [Header("Hall posters")]
+    [Tooltip("Walk the tour from poster to poster when the scene has them (BoothStation components).")]
+    public bool visitPosters = true;
+    [Tooltip("How far (m) in front of a poster the viewer is put.")]
+    public float posterViewDistance = 2.6f;
 
     [Header("Caption")]
     public float captionDistance = 1.0f;
@@ -148,9 +158,33 @@ public class GuidedTour : MonoBehaviour
             ("Welcome", Intro), ("The biggest hub", Hubs), ("Traffic over time", TrafficOverTime), ("What changed", Insights),
             ("Clusters", Clusters), ("A connecting route", ConnectingRoute), ("Controls", Controls), ("Your turn", Outro),
         };
+        // With posters in the scene: the same steps, grouped by the poster they are told at.
+        Dictionary<BoothStation.Target, Transform> posters = visitPosters ? FindPosters() : null;
+        var stops = new List<BoothStation.Target>();
+        if (posters != null && posters.Count > 0)
+        {
+            steps = new List<(string title, StepAction action)>
+            {
+                ("Welcome", Intro), ("Traffic over time", TrafficOverTime), ("What changed", Insights), ("The biggest hub", Hubs),
+                ("Clusters", Clusters), ("A connecting route", ConnectingRoute), ("Controls", Controls), ("Your turn", Outro),
+            };
+            stops.AddRange(new[]
+            {
+                BoothStation.Target.Overview, BoothStation.Target.Overview, BoothStation.Target.Overview, BoothStation.Target.Airports,
+                BoothStation.Target.Map, BoothStation.Target.Connections, BoothStation.Target.Controls, BoothStation.Target.Tour,
+            });
+        }
+        Transform at = null;
         int total = steps.Count;
         for (int i = 0; i < steps.Count; i++)
         {
+            // Move before the step: some steps turn the viewer from where they stand.
+            if (stops.Count > 0 && posters.TryGetValue(stops[i], out Transform sign) && sign != at)
+            {
+                at = sign;
+                GoToPoster(sign);
+                Debug.Log($"GuidedTour: stop at {sign.parent.name} ({stops[i]})");
+            }
             // A failing step is logged and skipped instead of stopping the tour half way
             // (the coroutine would die and leave the input locked).
             string text;
@@ -370,6 +404,32 @@ public class GuidedTour : MonoBehaviour
             "its Timeline button plays the months.",
             "Your turn: click an airport. The Menu button in the lower left corner opens the dashboard; " +
             "its Timeline button plays the months.");
+    }
+
+    // ---- Hall posters ----------------------------------------------------
+
+    private static Dictionary<BoothStation.Target, Transform> FindPosters()
+    {
+        var posters = new Dictionary<BoothStation.Target, Transform>();
+        foreach (BoothStation station in FindObjectsByType<BoothStation>(FindObjectsSortMode.None))
+        {
+            Transform sign = station.transform.Find("ExpoSign_" + station.name);
+            if (sign != null) posters[station.target] = sign;
+        }
+        return posters;
+    }
+
+    /// <summary>Puts the viewer (at their own eye height) in front of the poster, facing it. A jump, no gliding.</summary>
+    private void GoToPoster(Transform sign)
+    {
+        XROrigin origin = FindFirstObjectByType<XROrigin>();
+        if (origin == null || origin.Camera == null) return;
+        if (dashboard != null && dashboard.IsOpen) dashboard.Close();
+        Vector3 front = Vector3.ProjectOnPlane(-sign.forward, Vector3.up).normalized; // the readable side
+        Vector3 spot = sign.position + front * posterViewDistance;
+        spot.y = graph.FloorY + (origin.Camera.transform.position.y - origin.transform.position.y);
+        origin.MoveCameraToWorldLocation(spot);
+        TurnToward(sign.position);
     }
 
     // ---- Helpers ---------------------------------------------------------

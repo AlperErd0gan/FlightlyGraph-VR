@@ -100,7 +100,8 @@ soft haze, dark navy background, low contrast, locked camera, seamless 10 second
 
 ## Unity (written 2026-11-25, branch b40-intro-video; not compiled, not tested)
 
-The video is a **window in the skybox**, not a screen and not a sphere: a flat 16:9 clip stretched over a 360 degree
+Since 2026-11-30 the video plays on a **film screen** by default (`videoOnScreen`, see `unity_setup_notes.md` §14).
+With it off the video is a **window in the skybox**, not a screen and not a sphere: a flat 16:9 clip stretched over a 360 degree
 skybox would be distorted, so `Assets/Shaders/SkyVideo.shader` shows it in a limited field of view
 (`videoFieldOfView`, default 120 x 68 degrees) in front of the user when the start screen opens; the edges fade to
 black over `videoEdgeSoftness` degrees and the rest of the sky is black.
@@ -111,7 +112,8 @@ black over `videoEdgeSoftness` degrees and the rest of the sky is black.
   window, fading in and out with the rest of the start screen (it needs `dimScene` on); at the end the original
   skybox comes back. `videoBrightness` (0.8) sets how bright it is.
 - Reduce motion: the video stands still on one frame.
-- The video plays into a 1920 x 1080 render texture (`VideoPlayer`, no sound). A 4K file is fine, it is scaled down.
+- The video plays without sound at its own resolution (longest side at most 4096) and the window takes its shape
+  (`keepVideoShape`; off: a 1920 x 1080 render texture and the set field of view).
 - Test on Windows first: is the picture the right way up (if it is upside down or mirrored, tell me), is it dark
   enough that the aircraft and trails stand out, does it fade out cleanly into the scene?
 - Quest: StreamingAssets is inside the APK there. `VideoPlayer` often plays it from the `jar:file` path but this is
