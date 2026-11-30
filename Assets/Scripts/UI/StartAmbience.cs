@@ -5,7 +5,8 @@ using UnityEngine;
 using UnityEngine.Video;
 
 /// <summary>
-/// The start screen's surroundings (intro / loading screen): the scene is a little dim and aircraft fly
+/// The start screen's surroundings (intro / loading screen): the scene is a little dim, with an optional
+/// background video and sound. With <see cref="showAircraft"/> on (off by default), aircraft fly
 /// around the user from far outside to close beside them and out again, each leaving a very thin bright
 /// trail that fades behind it. Optional: the network's airports as glowing stars (<see cref="showStars"/>).
 /// Calm by design: slow, eased motion (no sudden starts, no overshoot), aircraft that fade in and out
@@ -40,6 +41,8 @@ public class StartAmbience : MonoBehaviour
     public float dimLevel = 0.5f;
 
     [Header("Aircraft")]
+    [Tooltip("Aircraft and trails flying around the user during the intro. Off: only the video, sound and title.")]
+    public bool showAircraft = false;
     [Tooltip("Aircraft flying in from outside, past the user and out again (half of them with Reduce motion).")]
     public int planeCount = 24;
     [Tooltip("Length (m) of an aircraft.")]
@@ -80,8 +83,10 @@ public class StartAmbience : MonoBehaviour
     public bool useBackgroundVideo = true;
     [Tooltip("File in StreamingAssets (MP4, H.265 / H.264, no sound needed). See docs/intro_video_prompt.md.")]
     public string backgroundVideo = "intro_background.mp4";
-    [Tooltip("The video fills this part of the sky (degrees wide, high), in front of the user when the screen opens; outside it is black.")]
+    [Tooltip("The video fills this part of the sky (degrees wide, high), in front of the user when the screen opens; outside it is black. With Keep video shape on, only the width is used.")]
     public Vector2 videoFieldOfView = new Vector2(120f, 68f);
+    [Tooltip("Play at the file's own resolution and take the window's height from its shape (no stretching, no black bars).")]
+    public bool keepVideoShape = true;
     [Tooltip("Degrees the window sits above the horizon.")]
     public float videoPitch = 4f;
     [Tooltip("Degrees over which the edges of the window fade to black.")]
@@ -97,6 +102,8 @@ public class StartAmbience : MonoBehaviour
     [Range(0f, 1f)]
     [Tooltip("Volume of the pad (kept low so the spoken welcome stays clear).")]
     public float introSoundVolume = 0.18f;
+    [Tooltip("Off: the sound plays once each time the start screen opens and fades out at its end. On: it repeats.")]
+    public bool introSoundLoop = false;
 
     [Header("Motion")]
     [Tooltip("Turning speed (deg/s) of the shell. 0 = it stands still (turning it around the head feels like vertigo).")]
@@ -422,7 +429,7 @@ public class StartAmbience : MonoBehaviour
 
     private void BuildFlights()
     {
-        if (planeCount <= 0) return;
+        if (!showAircraft || planeCount <= 0) return;
         // The airliner model, with a round fuselage.
         planeMesh = ShadedAircraft(AircraftMesh.Build(Mathf.Max(8, planeDetail)));
         flights = new Flight[planeCount];
@@ -839,10 +846,28 @@ public class StartAmbience : MonoBehaviour
     {
         if (videoSky == null) return;
         if (!dimmed) { StopVideo(); return; } // the screen closed while it was preparing
+        if (keepVideoShape && source.width > 0 && source.height > 0) FitToVideo((int)source.width, (int)source.height);
         source.Play();
         videoReady = true;
         RenderSettings.skybox = videoSky;
         Debug.Log($"StartAmbience: background video {backgroundVideo} ({source.width} x {source.height}, {source.frameRate:F0} fps)");
+    }
+
+    /// <summary>Render texture at the file's resolution (longest side at most 4096) and a window of the same shape.</summary>
+    private void FitToVideo(int width, int height)
+    {
+        float scale = Mathf.Min(1f, 4096f / Mathf.Max(width, height));
+        int w = Mathf.RoundToInt(width * scale), h = Mathf.RoundToInt(height * scale);
+        if (w != videoTexture.width || h != videoTexture.height)
+        {
+            videoTexture.Release();
+            videoTexture.width = w;
+            videoTexture.height = h;
+            videoTexture.Create();
+        }
+        float wide = videoFieldOfView.x, high = wide * height / width;
+        if (high > 120f) { wide *= 120f / high; high = 120f; } // a portrait clip: not past overhead and under the feet
+        videoSky.SetVector("_Fov", new Vector4(wide, high, 0f, 0f));
     }
 
     private void OnVideoError(VideoPlayer source, string message)
@@ -887,6 +912,7 @@ public class StartAmbience : MonoBehaviour
     private bool padIsAsset;   // loaded from Resources: not ours to destroy
     private AudioSource padSource;
     private float soundLevel;
+    private bool padPlayed; // this opening of the start screen has started the sound
 
     private void Start()
     {
@@ -927,7 +953,7 @@ public class StartAmbience : MonoBehaviour
         return data;
     }
 
-    /// <summary>Follows Wanted: fades in (like the screen), plays in a loop, fades out and stops.</summary>
+    /// <summary>Follows Wanted: fades in (like the screen), plays once (or in a loop), fades out and stops.</summary>
     private void UpdateSound(float dt)
     {
         if (!introSound) { if (padSource != null && padSource.isPlaying) padSource.Stop(); return; }
@@ -953,6 +979,7 @@ public class StartAmbience : MonoBehaviour
         if (soundLevel <= 0f)
         {
             if (padSource != null && padSource.isPlaying) padSource.Stop();
+            padPlayed = false; // the next opening plays it again
             return;
         }
         if (padSource == null)
@@ -961,12 +988,14 @@ public class StartAmbience : MonoBehaviour
             go.transform.SetParent(transform, false);
             padSource = go.AddComponent<AudioSource>();
             padSource.clip = padClip;
-            padSource.loop = true;
             padSource.playOnAwake = false;
             padSource.spatialBlend = 0f; // in the head, not at a place: it is the room's tone
         }
-        padSource.volume = introSoundVolume * Mathf.SmoothStep(0f, 1f, soundLevel);
-        if (!padSource.isPlaying) padSource.Play();
+        padSource.loop = introSoundLoop;
+        // Played once: the last seconds fade out, so a clip made to loop does not stop abruptly.
+        float tail = introSoundLoop || !padSource.isPlaying ? 1f : Mathf.Clamp01((padClip.length - padSource.time) / 3f);
+        padSource.volume = introSoundVolume * Mathf.SmoothStep(0f, 1f, soundLevel) * tail;
+        if (!padSource.isPlaying && (introSoundLoop || !padPlayed)) { padSource.Play(); padPlayed = true; }
     }
 
     private void OnDestroy()

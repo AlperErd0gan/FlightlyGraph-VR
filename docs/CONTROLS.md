@@ -78,12 +78,12 @@ fade.
 The short trigger / long trigger split on empty space: shorter than 0.35 s is a
 tap (route pick or clear), longer starts the hand teleport.
 
-The scene's floor is a room (`MovementBounds`, adds itself to the scene):
-see-through grid walls (3 m high) stand on the edges of the floor
+A grid dome stands on the scene's floor (`MovementBounds`, adds itself to the
+scene): round at the top, it meets the floor on its edges and corners
 (`GraphLoader.floor`, else the largest teleport area). Teleports, thumbstick
-and walking through a wall put you back inside; a wall shows only
-when you come within 1.5 m of it. The graph's centre is kept inside too:
-0.5 m from the walls, between 0.3 m above the floor and the walls' top.
+and walking through it put you back inside. It shows faintly while playing, and
+the side you come within 1.5 m of gets brighter. The graph's centre is kept
+inside too: 0.5 m from the edges, between 0.3 m and 3 m above the floor.
 
 Going to the graph centre teleports you (not the graph) to its centre and
 turns you to its front (the biggest hub), in one jump. With

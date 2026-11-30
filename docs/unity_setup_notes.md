@@ -250,7 +250,12 @@ brightens the ribbon in a moving comet pattern, so there is no extra geometry an
 
 ## 14. Start screen: background video and sound (TASKS B40)
 
-Both live in `StartAmbience`, which `StartPanel` adds at runtime; no scene setup.
+Both live in `StartAmbience`, which `StartPanel` adds at runtime; no scene setup. To change its settings, add a
+`StartAmbience` component to the same GameObject as `StartPanel`; that one is used.
+
+- **Aircraft** (`showAircraft`, off): the flying aircraft and trails around the user.
+- **Sound once** (`introSoundLoop`, off): plays once per opening of the start screen, last 3 s fade out.
+- **Video shape** (`keepVideoShape`, on): the clip plays at its own resolution and the window takes its shape.
 
 - **Sound** (`introSound`, `introSoundVolume` 0.18): `Assets/Resources/IntroPad.wav` (a quiet A-minor pad, 8 s, loops
   without a click; replace it with any looping clip of the same name to change the sound; if the file is missing the same
@@ -262,3 +267,10 @@ Both live in `StartAmbience`, which `StartPanel` adds at runtime; no scene setup
   checklist): `docs/intro_video_prompt.md`. Needs `dimScene` on.
 - Test on Windows: sound level against the welcome voice, picture orientation, brightness against the aircraft.
   Quest: see the notes in `docs/intro_video_prompt.md` (StreamingAssets video on Android, frame time).
+
+## 15. Play area dome (TASKS B43)
+
+`MovementBounds` adds itself; no scene setup, keep the rectangular floor. A grid dome stands on the floor's edges:
+round at the top, square with corners at the floor. It keeps the viewer and the graph's centre inside. Faint while
+playing, brighter on the side you come near; far from the sides it is hidden during the start screen and in the
+geographic Dome view. Settings: `domeHeight`, `gridSpacing`, `rings`, `roomAlpha`, `showRoom`.

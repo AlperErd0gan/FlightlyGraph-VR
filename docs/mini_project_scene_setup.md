@@ -153,10 +153,10 @@ Keep the default values of all other fields.
 
 These items add themselves when you press Play. Do not add them.
 
-- Start screen, intro animation, intro sound and intro video
+- Start screen, intro sound (plays once) and intro video
 - Graph intro, selection pulse and route dots
 - Globe button, graph search and airport name on hover
-- Room walls, keyboard mode
+- Play area dome, keyboard mode
 - Study log and performance monitor
 
 ## 8. Add voice (optional)
