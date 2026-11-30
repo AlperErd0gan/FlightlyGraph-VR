@@ -325,14 +325,19 @@ Both live in `StartAmbience`, which `StartPanel` adds at runtime; no scene setup
 
 - **Aircraft** (`showAircraft`, off): the flying aircraft and trails around the user.
 - **Sound once** (`introSoundLoop`, off): plays once per opening of the start screen, last 3 s fade out.
-- **Video shape** (`keepVideoShape`, on): the clip plays at its own resolution and the window takes its shape.
+- **Video shape** (`keepVideoShape`, on): the clip plays at its own resolution and the screen / window takes its shape.
+- **Film screen** (`videoOnScreen`, on): the video plays on a screen, not in the sky. Order: `videoScreen`, else an
+  active object named `VideoScreen` (a **Quad**; it keeps its own material outside the start screen), else a screen made
+  `screenDistance` 21 m in front of the user, `screenWidth` 12 m, centre `screenCenterHeight` 6.5 m above the floor,
+  removed when the start screen closes. For a build add `Universal Render Pipeline/Unlit` (and `FlightlyVR/SkyVideo`
+  if the sky window is used) to Always Included Shaders.
 
 - **Sound** (`introSound`, `introSoundVolume` 0.18): `Assets/Resources/IntroPad.wav` (a quiet A-minor pad, 8 s, loops
   without a click; replace it with any looping clip of the same name to change the sound; if the file is missing the same
   pad is generated at start), fading in with the start screen and out when the user starts. The Wit welcome is spoken over it,
   so keep it low. It is in the head (not at a place).
-- **Video** (`useBackgroundVideo`): put `intro_background.mp4` into `Assets/StreamingAssets/`. A flat 16:9 clip is
-  shown as a window in the skybox (`Assets/Shaders/SkyVideo.shader`, 120 x 68 degrees in front of the user, black
+- **Video** (`useBackgroundVideo`): put `intro_background.mp4` into `Assets/StreamingAssets/`. With `videoOnScreen`
+  off the clip is shown as a window in the skybox (`Assets/Shaders/SkyVideo.shader`, 120 x 68 degrees in front of the user, black
   outside) while the start screen is up. Without the file nothing changes. How to make the clip (tool, prompts,
   checklist): `docs/intro_video_prompt.md`. Needs `dimScene` on.
 - Test on Windows: sound level against the welcome voice, picture orientation, brightness against the aircraft.

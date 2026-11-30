@@ -100,7 +100,8 @@ soft haze, dark navy background, low contrast, locked camera, seamless 10 second
 
 ## Unity (written 2026-11-25, branch b40-intro-video; not compiled, not tested)
 
-The video is a **window in the skybox**, not a screen and not a sphere: a flat 16:9 clip stretched over a 360 degree
+Since 2026-11-30 the video plays on a **film screen** by default (`videoOnScreen`, see `unity_setup_notes.md` §14).
+With it off the video is a **window in the skybox**, not a screen and not a sphere: a flat 16:9 clip stretched over a 360 degree
 skybox would be distorted, so `Assets/Shaders/SkyVideo.shader` shows it in a limited field of view
 (`videoFieldOfView`, default 120 x 68 degrees) in front of the user when the start screen opens; the edges fade to
 black over `videoEdgeSoftness` degrees and the rest of the sky is black.
