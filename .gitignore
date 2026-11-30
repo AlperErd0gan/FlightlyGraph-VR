@@ -19,3 +19,12 @@ AIRAC_*.csv.gz
 
 # Gemini API key (normally outside the project, in Application.persistentDataPath)
 gemini_key.txt
+
+# Local AWS setup notes (not published)
+docs/aws_setup.md
+
+# Study answer key (derived EUROCONTROL data, local only)
+docs/study/answer_key.local.md
+
+# ExpoHall (Windows project): third-party model, and poster screenshots of licensed data
+Assets/ExpoHall/

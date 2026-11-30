@@ -78,9 +78,22 @@ public class StartAmbience : MonoBehaviour
     public int planeDetail = 20;
 
     [Header("Background video (B40)")]
-    [Tooltip("A slow looping video in the sky behind the aircraft (the skybox is swapped while the start screen is up). " +
+    [Tooltip("A slow looping video while the start screen is up, on a film screen (videoOnScreen) or in the sky. " +
              "Only used when the file below exists; with Dim scene off it is not shown.")]
     public bool useBackgroundVideo = true;
+    [Tooltip("On: the video plays on a film screen. Off: in a window of the sky (the skybox is swapped).")]
+    public bool videoOnScreen = true;
+    [Tooltip("A Quad in the scene to play on. Empty = the object called Video Screen Name, else a screen is made in front of the user.")]
+    public Renderer videoScreen;
+    [Tooltip("An active scene object with this name and a Renderer is used as the screen (use a Quad, not a Plane).")]
+    public string videoScreenName = "VideoScreen";
+    [Tooltip("A scene screen is hidden while no video plays on it (it does not stand in the hall after the start screen).")]
+    public bool hideScreenWhenIdle = true;
+    [Tooltip("Made screen: distance (m) in front of the user, width (m) and height (m) of its centre above the floor. " +
+             "Its height follows the video's shape.")]
+    public float screenDistance = 21f;
+    public float screenWidth = 12f;
+    public float screenCenterHeight = 6.5f;
     [Tooltip("File in StreamingAssets (MP4, H.265 / H.264, no sound needed). See docs/intro_video_prompt.md.")]
     public string backgroundVideo = "intro_background.mp4";
     [Tooltip("The video fills this part of the sky (degrees wide, high), in front of the user when the screen opens; outside it is black. With Keep video shape on, only the width is used.")]
@@ -179,8 +192,12 @@ public class StartAmbience : MonoBehaviour
     private Material skyOriginal, skyDimmed;
     // Background video (B40).
     private VideoPlayer videoPlayer;
+    private Renderer screen; // the film screen the video is on, while it is
+    private bool ownScreen;  // made here: destroyed when the video stops
+    private Material screenMaterial; // a scene screen's own material and size, put back afterwards
+    private Vector3 screenScale;
     private RenderTexture videoTexture;
-    private Material videoSky;
+    private Material videoMaterial;
     private bool videoReady, videoFailed;
     private bool dimmed;
     private float dimAmount;
@@ -756,7 +773,12 @@ public class StartAmbience : MonoBehaviour
             if (skyDimmed.HasProperty("_Exposure")) skyDimmed.SetFloat("_Exposure", skyOriginal.GetFloat("_Exposure") * k);
             else if (skyDimmed.HasProperty("_Tint")) skyDimmed.SetColor("_Tint", skyOriginal.GetColor("_Tint") * k);
         }
-        if (videoSky != null && videoReady) videoSky.SetFloat("_Brightness", videoBrightness * Mathf.SmoothStep(0f, 1f, amount));
+        if (videoMaterial != null && videoReady)
+        {
+            float brightness = videoBrightness * Mathf.SmoothStep(0f, 1f, amount);
+            if (screen != null) videoMaterial.SetColor("_BaseColor", new Color(brightness, brightness, brightness, 1f));
+            else videoMaterial.SetFloat("_Brightness", brightness);
+        }
     }
 
     private void CaptureDim()
@@ -799,7 +821,7 @@ public class StartAmbience : MonoBehaviour
     // ---- Background video (B40) ------------------------------------------------------
 
     /// <summary>
-    /// Prepares the video; the sky is swapped for the video window once it is ready (OnVideoPrepared). Nothing
+    /// Prepares the video; the screen or the sky shows it once it is ready (OnVideoPrepared). Nothing
     /// changes when the file is missing or fails (no video, the start screen is as before).
     /// </summary>
     private void StartVideo()
@@ -809,22 +831,31 @@ public class StartAmbience : MonoBehaviour
 #if !UNITY_ANDROID || UNITY_EDITOR
         if (!File.Exists(path)) { videoFailed = true; return; }
 #endif
-        Shader shader = Shader.Find("FlightlyVR/SkyVideo");
+        Shader shader = Shader.Find(videoOnScreen ? "Universal Render Pipeline/Unlit" : "FlightlyVR/SkyVideo");
         if (shader == null)
         {
             videoFailed = true;
-            Debug.LogWarning("StartAmbience: shader FlightlyVR/SkyVideo not found; no background video.");
+            Debug.LogWarning("StartAmbience: video shader not found; no background video.");
             return;
         }
         videoTexture = new RenderTexture(1920, 1080, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "Start Ambience Video" };
-        videoSky = new Material(shader) { name = "Start Ambience Video Sky (runtime)" };
-        videoSky.SetTexture("_MainTex", videoTexture);
-        videoSky.SetVector("_Fov", new Vector4(videoFieldOfView.x, videoFieldOfView.y, 0f, 0f));
-        videoSky.SetFloat("_Pitch", videoPitch);
-        videoSky.SetFloat("_Soft", videoEdgeSoftness);
-        videoSky.SetFloat("_Brightness", 0f);
-        Camera cam = Camera.main;
-        videoSky.SetFloat("_Yaw", cam != null ? cam.transform.eulerAngles.y : 0f); // in front of the user now
+        videoMaterial = new Material(shader) { name = "Start Ambience Video Sky (runtime)" };
+        if (videoOnScreen)
+        {
+            videoMaterial.SetTexture("_BaseMap", videoTexture);
+            videoMaterial.SetColor("_BaseColor", Color.black); // fades up with the start screen
+            videoMaterial.SetFloat("_Cull", 0f);               // shows whichever way the Quad faces
+        }
+        else
+        {
+            videoMaterial.SetTexture("_MainTex", videoTexture);
+            videoMaterial.SetVector("_Fov", new Vector4(videoFieldOfView.x, videoFieldOfView.y, 0f, 0f));
+            videoMaterial.SetFloat("_Pitch", videoPitch);
+            videoMaterial.SetFloat("_Soft", videoEdgeSoftness);
+            videoMaterial.SetFloat("_Brightness", 0f);
+            Camera cam = Camera.main;
+            videoMaterial.SetFloat("_Yaw", cam != null ? cam.transform.eulerAngles.y : 0f); // in front of the user now
+        }
 
         var go = new GameObject("Start Ambience Video");
         go.transform.SetParent(transform, false);
@@ -844,13 +875,82 @@ public class StartAmbience : MonoBehaviour
 
     private void OnVideoPrepared(VideoPlayer source)
     {
-        if (videoSky == null) return;
+        if (videoMaterial == null) return;
         if (!dimmed) { StopVideo(); return; } // the screen closed while it was preparing
         if (keepVideoShape && source.width > 0 && source.height > 0) FitToVideo((int)source.width, (int)source.height);
         source.Play();
         videoReady = true;
-        RenderSettings.skybox = videoSky;
+        if (videoOnScreen) ShowOnScreen((int)source.width, (int)source.height);
+        else RenderSettings.skybox = videoMaterial;
         Debug.Log($"StartAmbience: background video {backgroundVideo} ({source.width} x {source.height}, {source.frameRate:F0} fps)");
+    }
+
+    /// <summary>Puts the video on the scene's screen, else on one made in front of the user.</summary>
+    private void ShowOnScreen(int width, int height)
+    {
+        screen = videoScreen;
+        if (screen == null && !string.IsNullOrEmpty(videoScreenName))
+        {
+            GameObject found = GameObject.Find(videoScreenName);
+            if (found != null) screen = found.GetComponent<Renderer>();
+        }
+        ownScreen = screen == null;
+        if (ownScreen) screen = MakeScreen();
+        screenMaterial = screen.sharedMaterial;
+        Transform t = screen.transform;
+        screenScale = t.localScale;
+        if (keepVideoShape && width > 0 && height > 0)
+            t.localScale = new Vector3(screenScale.x, screenScale.x * height / width, screenScale.z);
+        screen.sharedMaterial = videoMaterial;
+        screen.enabled = true;
+    }
+
+    /// <summary>The scene's screen (videoScreen, else the object called videoScreenName), or null.</summary>
+    private Renderer SceneScreen()
+    {
+        if (videoScreen != null) return videoScreen;
+        if (string.IsNullOrEmpty(videoScreenName)) return null;
+        GameObject found = GameObject.Find(videoScreenName);
+        return found != null ? found.GetComponent<Renderer>() : null;
+    }
+
+    private Renderer MakeScreen()
+    {
+        GameObject quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        quad.name = "Start Ambience Screen";
+        Collider hit = quad.GetComponent<Collider>();
+        hit.enabled = false; // never in the way of rays
+        Destroy(hit);
+
+        Camera cam = Camera.main;
+        Vector3 eye = cam != null ? cam.transform.position : Vector3.zero;
+        Vector3 forward = cam != null ? Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up) : Vector3.forward;
+        forward = forward.sqrMagnitude > 0.01f ? forward.normalized : Vector3.forward;
+        GraphLoader loader = FindAnyObjectByType<GraphLoader>();
+        float floorY = loader != null ? loader.FloorY : 0f;
+        Vector3 position = eye + forward * screenDistance;
+        position.y = floorY + screenCenterHeight;
+
+        quad.transform.SetPositionAndRotation(position, Quaternion.LookRotation(forward));
+        quad.transform.localScale = new Vector3(screenWidth, screenWidth * 9f / 16f, 1f);
+        var renderer = quad.GetComponent<Renderer>();
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        return renderer;
+    }
+
+    /// <summary>A scene screen gets its material and size back; a made one is removed.</summary>
+    private void ReleaseScreen()
+    {
+        if (screen == null) return;
+        if (ownScreen) Destroy(screen.gameObject);
+        else
+        {
+            screen.sharedMaterial = screenMaterial;
+            screen.transform.localScale = screenScale;
+            if (hideScreenWhenIdle) screen.enabled = false;
+        }
+        screen = null;
     }
 
     /// <summary>Render texture at the file's resolution (longest side at most 4096) and a window of the same shape.</summary>
@@ -867,7 +967,7 @@ public class StartAmbience : MonoBehaviour
         }
         float wide = videoFieldOfView.x, high = wide * height / width;
         if (high > 120f) { wide *= 120f / high; high = 120f; } // a portrait clip: not past overhead and under the feet
-        videoSky.SetVector("_Fov", new Vector4(wide, high, 0f, 0f));
+        videoMaterial.SetVector("_Fov", new Vector4(wide, high, 0f, 0f));
     }
 
     private void OnVideoError(VideoPlayer source, string message)
@@ -897,9 +997,10 @@ public class StartAmbience : MonoBehaviour
             Destroy(videoPlayer.gameObject);
             videoPlayer = null;
         }
+        ReleaseScreen();
         // The skybox goes back to the original (RestoreDim) or the dimmed copy (OnVideoError) first.
-        if (RenderSettings.skybox == videoSky && videoSky != null) RenderSettings.skybox = skyDimmed != null ? skyDimmed : skyOriginal;
-        if (videoSky != null) { Destroy(videoSky); videoSky = null; }
+        if (RenderSettings.skybox == videoMaterial && videoMaterial != null) RenderSettings.skybox = skyDimmed != null ? skyDimmed : skyOriginal;
+        if (videoMaterial != null) { Destroy(videoMaterial); videoMaterial = null; }
         if (videoTexture != null) { videoTexture.Release(); Destroy(videoTexture); videoTexture = null; }
     }
 
@@ -916,6 +1017,11 @@ public class StartAmbience : MonoBehaviour
 
     private void Start()
     {
+        if (videoOnScreen && hideScreenWhenIdle && videoPlayer == null)
+        {
+            Renderer idle = SceneScreen();
+            if (idle != null) idle.enabled = false; // shown when the video is ready
+        }
         // The samples are computed off the main thread (a few million sine evaluations), the clip is made when they are there.
         // Resources/IntroPad (any looping clip) replaces the generated pad when it exists.
         if (introSound && Resources.Load<AudioClip>("IntroPad") == null) padTask = Task.Run(PadSamples);

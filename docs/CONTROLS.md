@@ -37,6 +37,16 @@ pull the trigger (pinch with hands) to choose. Later, small **Home** and **Menu*
 on the left wrist (shown when the inside of the wrist faces you): Home brings the
 panel back, Menu opens / closes the dashboard (also when the headset / Link takes the ≡ button); the graph stays where it is. While the panel is open the assistant's caption is hidden.
 
+The start panel (under the choices) and the dashboard (bottom right) name the data
+source: EUROCONTROL for the `*_ectrl` files, else OpenFlights (`Data/DataSource.cs`).
+
+In the ExpoHall scene (after the hall's Build Details or Update Posters step),
+standing in front of a poster for 0.6 s opens what it names (a dashboard page, the
+map or the guided tour) and its text lights up; step away and back to
+open it again (`BoothStation`; off while the start screen is up and during the tour).
+Booth counters only show names. The mini project has no live flights: that
+poster only says it is not available.
+
 ## Graph (nothing open)
 
 | Action | Controller | Hands | Editor |
@@ -84,6 +94,9 @@ scene): round at the top, it meets the floor on its edges and corners
 and walking through it put you back inside. It shows faintly while playing, and
 the side you come within 1.5 m of gets brighter. The graph's centre is kept
 inside too: 0.5 m from the edges, between 0.3 m and 3 m above the floor.
+On a round floor (the ExpoHall) the limit is a circle 0.6 m inside its edge, and
+the dome shows only on the side you come near. Going to the graph centre moves
+the whole room with its floor.
 
 Going to the graph centre teleports you (not the graph) to its centre and
 turns you to its front (the biggest hub), in one jump. With
@@ -250,6 +263,11 @@ the map (B, dashboard, tour) always returns to the flat map next time.
 
 While the tour runs, everything else (selection, dashboard, view mode, timeline,
 city groups, teleport) is locked so the demo cannot be derailed.
+
+In the ExpoHall (scene with poster stations) the tour jumps you from poster to poster
+and turns you to face each one before its steps: FlightlyVR, Airports, Map and 3D,
+Connections, Voice, Guided tour. You stay where it ends. Turn off with
+`GuidedTour.visitPosters`.
 Looking around and moving stay free: your head and your steps in the headset;
 in the Desktop condition the mouse look, W A S D and the scroll wheel (only the
 double-click glide, like teleporting, waits for the tour to end).

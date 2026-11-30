@@ -26,8 +26,14 @@ public class MovementBounds : MonoBehaviour
     [Tooltip("Rings above the floor ring.")]
     public int rings = 8;
     public Color gridColor = new Color(0.3f, 0.75f, 1f, 1f);
-    [Tooltip("Show the whole dome faintly while playing, not only near its side.")]
+    [Tooltip("Show the whole dome faintly while playing, not only near its side (not on a round floor: the hall's walls show the room).")]
     public bool showRoom = true;
+    [Tooltip("A round floor (its corners are empty, e.g. a round hall) gets round limits: a circle inside its edges.")]
+    public bool detectRoundFloor = true;
+    [Tooltip("Round floor: the limit circle is this far (m) inside the floor's edge (the hall wall's thickness).")]
+    public float roundInset = 0.6f;
+    [Tooltip("Round floor: highest height (m) of the warning dome. 0 = its radius.")]
+    public float roundDomeMaxHeight = 11f;
     [Tooltip("Opacity of the dome far from its sides.")]
     [Range(0f, 1f)] public float roomAlpha = 0.14f;
     [Tooltip("Opacity of a side you stand right at.")]
@@ -40,6 +46,9 @@ public class MovementBounds : MonoBehaviour
     [Header("Limits")]
     [Tooltip("The viewer's head stays this far (m) inside the floor's edges.")]
     public float viewerMargin = 0.4f;
+    [Tooltip("The rig is put back on the floor when it is more than this (m) above it, or 0.5 m below it " +
+             "(above the ExpoHall's mezzanine, which is 5 m up).")]
+    public float maxRiseAboveFloor = 6.5f;
     [Tooltip("The graph's centre stays this far (m) inside the floor's edges.")]
     public float graphMargin = 0.5f;
     [Tooltip("Lowest height (m) of the graph's centre above the floor.")]
@@ -58,6 +67,8 @@ public class MovementBounds : MonoBehaviour
     private StartAmbience intro;
     private GeoMapView map;
     private float shown; // 0 = dome hidden, 1 = shown
+    private bool round;   // limits are a circle of this radius around the floor's centre
+    private float radius;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void AddToScene()
@@ -88,6 +99,19 @@ public class MovementBounds : MonoBehaviour
         UpdateShown();
         KeepGraphInside(floorY);
         KeepViewerInside();
+        KeepViewerOnFloor(floorY);
+    }
+
+    /// <summary>The rig never ends up under the floor or high above it (a fall through it, a bad teleport).</summary>
+    private void KeepViewerOnFloor(float floorY)
+    {
+        if (origin == null) return;
+        Vector3 p = origin.transform.position;
+        if (p.y < floorY - 0.5f || p.y > floorY + maxRiseAboveFloor)
+        {
+            origin.transform.position = new Vector3(p.x, floorY, p.z);
+            Debug.Log($"MovementBounds: viewer was at y {p.y:F2} m; put back on the floor (y {floorY:F2} m).");
+        }
     }
 
     /// <summary>Fades the always-visible dome in while playing.</summary>
@@ -96,7 +120,7 @@ public class MovementBounds : MonoBehaviour
         // Added at runtime by other components, so look again until found.
         if (intro == null) intro = FindAnyObjectByType<StartAmbience>();
         if (map == null) map = FindAnyObjectByType<GeoMapView>();
-        bool playing = showRoom && (intro == null || !intro.Wanted) && (map == null || !map.IsDome);
+        bool playing = showRoom && !round && (intro == null || !intro.Wanted) && (map == null || !map.IsDome);
         shown = Mathf.MoveTowards(shown, playing ? 1f : 0f, Time.unscaledDeltaTime / Mathf.Max(0.05f, roomFadeSeconds));
     }
 
@@ -114,6 +138,8 @@ public class MovementBounds : MonoBehaviour
         Bounds b = floor.bounds;
         min = new Vector2(b.min.x, b.min.z);
         max = new Vector2(b.max.x, b.max.z);
+        round = detectRoundFloor && IsRound(floor);
+        radius = Mathf.Max(1f, Mathf.Min(max.x - min.x, max.y - min.y) * 0.5f - roundInset);
         origin = FindFirstObjectByType<XROrigin>();
         BuildDome();
         return true;
@@ -137,10 +163,39 @@ public class MovementBounds : MonoBehaviour
         return best;
     }
 
+    /// <summary>True when rays straight down near all four corners of the floor's bounds miss it.</summary>
+    private static bool IsRound(Collider c)
+    {
+        Bounds b = c.bounds;
+        float top = b.max.y + 1f, depth = b.size.y + 2f;
+        for (int i = 0; i < 4; i++)
+        {
+            float x = b.center.x + b.extents.x * 0.9f * (i % 2 == 0 ? -1f : 1f);
+            float z = b.center.z + b.extents.z * 0.9f * (i < 2 ? -1f : 1f);
+            if (c.Raycast(new Ray(new Vector3(x, top, z), Vector3.down), out _, depth)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Round floor: p moved back inside the circle of radius r (minus margin) around the floor's centre.</summary>
+    private Vector2 ClampRound(Vector2 p, float margin)
+    {
+        Vector2 centre = (min + max) * 0.5f, offset = p - centre;
+        float r = Mathf.Max(0f, radius - margin);
+        return offset.magnitude > r ? centre + offset.normalized * r : p;
+    }
+
     private void KeepGraphInside(float floorY)
     {
         Transform t = graph.transform;
         Vector3 p = t.position;
+        if (round)
+        {
+            Vector2 q = ClampRound(new Vector2(p.x, p.z), graphMargin);
+            var target = new Vector3(q.x, Mathf.Clamp(p.y, floorY + graphMinHeight, floorY + graphMaxHeight), q.y);
+            if ((target - p).sqrMagnitude > 1e-8f) t.position = target;
+            return;
+        }
         var inside = new Vector3(
             ClampInside(p.x, min.x, max.x, graphMargin),
             Mathf.Clamp(p.y, floorY + graphMinHeight, floorY + graphMaxHeight),
@@ -152,6 +207,18 @@ public class MovementBounds : MonoBehaviour
     {
         if (origin == null || origin.Camera == null) return;
         Vector3 head = origin.Camera.transform.position;
+        if (round)
+        {
+            Vector2 h = new Vector2(head.x, head.z), inside = ClampRound(h, viewerMargin);
+            if (inside != h) origin.transform.position += new Vector3(inside.x - h.x, 0f, inside.y - h.y);
+            // Each quarter of the ring brightens as you come near the wall in its direction.
+            Vector2 offset = inside - (min + max) * 0.5f;
+            SetSideAlpha(0, radius - Vector2.Dot(offset, Vector2.down));
+            SetSideAlpha(1, radius - Vector2.Dot(offset, Vector2.right));
+            SetSideAlpha(2, radius - Vector2.Dot(offset, Vector2.up));
+            SetSideAlpha(3, radius - Vector2.Dot(offset, Vector2.left));
+            return;
+        }
         float x = ClampInside(head.x, min.x, max.x, viewerMargin);
         float z = ClampInside(head.z, min.y, max.y, viewerMargin);
         // Move the whole rig back so the head is inside (works for teleports, thumbstick and walking).
@@ -186,6 +253,11 @@ public class MovementBounds : MonoBehaviour
     {
         Vector2 half = (max - min) * 0.5f;
         float height = domeHeight > 0f ? domeHeight : Mathf.Max(3f, Mathf.Min(half.x, half.y));
+        if (round)
+        {
+            half = new Vector2(radius, radius); // the circle's quarters take the sides' places
+            if (domeHeight <= 0f) height = roundDomeMaxHeight > 0f ? Mathf.Min(radius, roundDomeMaxHeight) : radius;
+        }
         room = new GameObject("MovementBounds Room").transform;
         Shader shader = Shader.Find("Sprites/Default");
         Vector2[] corners = { -half, new Vector2(half.x, -half.y), half, new Vector2(-half.x, half.y) };
@@ -208,10 +280,13 @@ public class MovementBounds : MonoBehaviour
             }
 
             Vector2 a = corners[side], b = corners[(side + 1) % 4];
-            int columns = Mathf.Max(6, Mathf.RoundToInt(Vector2.Distance(a, b) / gridSpacing));
+            // Round floor: a quarter of the circle between the two corner directions.
+            Vector2 Edge(float f) => round ? (Vector2)Vector3.Slerp(a, b, f).normalized * radius : Vector2.Lerp(a, b, f);
+            float length = round ? 0.5f * Mathf.PI * radius : Vector2.Distance(a, b);
+            int columns = Mathf.Max(6, Mathf.RoundToInt(length / gridSpacing));
             for (int i = 0; i < columns; i++)
             {
-                Vector2 p = Vector2.Lerp(a, b, (float)i / columns), next = Vector2.Lerp(a, b, (i + 1f) / columns);
+                Vector2 p = Edge((float)i / columns), next = Edge((i + 1f) / columns);
                 for (int k = 0; k < up; k++) { Point(p, (float)k / up); Point(p, (k + 1f) / up); }
                 for (int j = 0; j <= rings; j++)
                 {

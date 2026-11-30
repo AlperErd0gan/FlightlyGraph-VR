@@ -100,6 +100,7 @@ public class DataDashboard : MonoBehaviour
     private TextMeshProUGUI periodChip;
     private Image periodChipBack;
     private TextMeshProUGUI datasetText;
+    private TextMeshProUGUI sourceText; // data source credit under every page
     private TextMeshProUGUI mapButtonLabel;
     // Controls page: the voice commands instead of the buttons.
     private bool controlsVoice;
@@ -353,6 +354,10 @@ public class DataDashboard : MonoBehaviour
 
         content = UIKit.NewRect("Content", root);
         UIKit.Place(content, x, HeaderHeight, w, Size.y - HeaderHeight - Pad);
+
+        // Data source, under every page.
+        sourceText = UIKit.Text(root, DataSource.Credit(graph), 14f, UIKit.MutedTextColor, x, Size.y - Pad + 2f, w, 22f,
+                                TextAlignmentOptions.Right);
     }
 
     private float NavGroup(Transform root, string caption, Tab[] tabs, float y)
@@ -399,6 +404,7 @@ public class DataDashboard : MonoBehaviour
         string text = graph.Nodes.Count + " airports\n" + Num(graph.Edges.Count) + " routes";
         if (meta != null) text += "\n" + MonthLabel(meta.periods[0]) + " to " + MonthLabel(meta.periods[meta.periods.Length - 1]);
         datasetText.text = text;
+        if (sourceText != null) sourceText.text = DataSource.Credit(graph);
     }
 
     private static string PageName(Tab tab)

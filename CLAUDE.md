@@ -91,7 +91,7 @@ without it).
 
 - `docs/unity_setup_notes.md`: scene setup per feature.
 - `docs/CONTROLS.md`: every control per panel.
-- `TASKS.md` / `PROGRESS.md`: task list and log.
+- `TASKS.md`: task list.
 
 ## Style
 
