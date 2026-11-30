@@ -111,7 +111,8 @@ black over `videoEdgeSoftness` degrees and the rest of the sky is black.
   window, fading in and out with the rest of the start screen (it needs `dimScene` on); at the end the original
   skybox comes back. `videoBrightness` (0.8) sets how bright it is.
 - Reduce motion: the video stands still on one frame.
-- The video plays into a 1920 x 1080 render texture (`VideoPlayer`, no sound). A 4K file is fine, it is scaled down.
+- The video plays without sound at its own resolution (longest side at most 4096) and the window takes its shape
+  (`keepVideoShape`; off: a 1920 x 1080 render texture and the set field of view).
 - Test on Windows first: is the picture the right way up (if it is upside down or mirrored, tell me), is it dark
   enough that the aircraft and trails stand out, does it fade out cleanly into the scene?
 - Quest: StreamingAssets is inside the APK there. `VideoPlayer` often plays it from the `jar:file` path but this is
