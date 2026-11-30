@@ -314,7 +314,7 @@ public class StartPanel : MonoBehaviour
     private void UpdateAmbience()
     {
         if (!ambience) return;
-        if (ambient == null) ambient = gameObject.AddComponent<StartAmbience>();
+        if (ambient == null && !TryGetComponent(out ambient)) ambient = gameObject.AddComponent<StartAmbience>(); // one set up in the scene wins
         ambient.Wanted = !started && (IsOpen || introPlaying);
         if (!graph.IsLoaded) { ambient.Progress = 0f; return; }
         if (loadedAt < 0f) loadedAt = Time.unscaledTime;
