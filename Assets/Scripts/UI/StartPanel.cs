@@ -530,6 +530,8 @@ public class StartPanel : MonoBehaviour
         statusText = UIKit.Text(homePage, "", UIKit.SmallSize, UIKit.AccentColor, Pad, 600f, w, 30f, TextAlignmentOptions.Center);
         UIKit.Text(homePage, StudyCondition.Text("Point and pull the trigger to choose", "Click to choose"), UIKit.SmallSize, UIKit.MutedTextColor,
                    Pad, 640f, w, 30f, TextAlignmentOptions.Center);
+        // Data source, under the choices.
+        UIKit.Text(homePage, DataSource.Credit(graph), 15f, UIKit.MutedTextColor, Pad, 684f, w, 24f, TextAlignmentOptions.Center);
 
         controlsPage = UIKit.NewRect("Controls", root);
         UIKit.Stretch(controlsPage);

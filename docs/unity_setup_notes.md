@@ -330,7 +330,10 @@ Both live in `StartAmbience`, which `StartPanel` adds at runtime; no scene setup
   active object named `VideoScreen` (a **Quad**; it keeps its own material outside the start screen), else a screen made
   `screenDistance` 21 m in front of the user, `screenWidth` 12 m, centre `screenCenterHeight` 6.5 m above the floor,
   removed when the start screen closes. For a build add `Universal Render Pipeline/Unlit` (and `FlightlyVR/SkyVideo`
-  if the sky window is used) to Always Included Shaders.
+  if the sky window is used) to Always Included Shaders. `hideScreenWhenIdle` (on): a scene screen is hidden while
+  no video plays on it.
+- **Hall TVs** (`ExpoScreens`, add it to a scene object): one looping video (`clip`, else the `video` file in StreamingAssets) on every object whose
+  name starts with `ExpoTV_` (or the renderers in `screens`); paused during the start screen and with Reduce motion.
 
 - **Sound** (`introSound`, `introSoundVolume` 0.18): `Assets/Resources/IntroPad.wav` (a quiet A-minor pad, 8 s, loops
   without a click; replace it with any looping clip of the same name to change the sound; if the file is missing the same
@@ -349,3 +352,14 @@ Both live in `StartAmbience`, which `StartPanel` adds at runtime; no scene setup
 round at the top, square with corners at the floor. It keeps the viewer and the graph's centre inside. Faint while
 playing, brighter on the side you come near; far from the sides it is hidden during the start screen and in the
 geographic Dome view. Settings: `domeHeight`, `gridSpacing`, `rings`, `roomAlpha`, `showRoom`.
+
+Round floor (`detectRoundFloor`, e.g. the ExpoHall): limits become a circle `roundInset` (0.6 m) inside the edge, the
+dome is at most `roundDomeMaxHeight` (11 m) high and shows only near the side.
+
+The rig is put back on the floor when it is more than `maxRiseAboveFloor` (6.5 m, so the ExpoHall's 5 m mezzanine is allowed) above it or 0.5 m below it.
+
+ExpoHall posters (`BoothStation`): the Windows-only editor steps **Tools > ExpoHall > Build Details** / **Update
+Posters** add one to each poster totem. Settings: `target`, `title`, `standPoint`, `radius`, `dwellSeconds`.
+`BoothStation.Enabled = false` turns all of them off; the game never sets it, so they also open during study tasks.
+**Update Poster Shots** puts in-game pictures on the posters; they show the loaded flight data, so
+`Assets/ExpoHall/Screenshots` must never go into git. The hall model and its editor scripts are not in this repo.
