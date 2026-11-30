@@ -87,6 +87,8 @@ public class StartAmbience : MonoBehaviour
     public Renderer videoScreen;
     [Tooltip("An active scene object with this name and a Renderer is used as the screen (use a Quad, not a Plane).")]
     public string videoScreenName = "VideoScreen";
+    [Tooltip("A scene screen is hidden while no video plays on it (it does not stand in the hall after the start screen).")]
+    public bool hideScreenWhenIdle = true;
     [Tooltip("Made screen: distance (m) in front of the user, width (m) and height (m) of its centre above the floor. " +
              "Its height follows the video's shape.")]
     public float screenDistance = 21f;
@@ -900,6 +902,16 @@ public class StartAmbience : MonoBehaviour
         if (keepVideoShape && width > 0 && height > 0)
             t.localScale = new Vector3(screenScale.x, screenScale.x * height / width, screenScale.z);
         screen.sharedMaterial = videoMaterial;
+        screen.enabled = true;
+    }
+
+    /// <summary>The scene's screen (videoScreen, else the object called videoScreenName), or null.</summary>
+    private Renderer SceneScreen()
+    {
+        if (videoScreen != null) return videoScreen;
+        if (string.IsNullOrEmpty(videoScreenName)) return null;
+        GameObject found = GameObject.Find(videoScreenName);
+        return found != null ? found.GetComponent<Renderer>() : null;
     }
 
     private Renderer MakeScreen()
@@ -936,6 +948,7 @@ public class StartAmbience : MonoBehaviour
         {
             screen.sharedMaterial = screenMaterial;
             screen.transform.localScale = screenScale;
+            if (hideScreenWhenIdle) screen.enabled = false;
         }
         screen = null;
     }
@@ -1004,6 +1017,11 @@ public class StartAmbience : MonoBehaviour
 
     private void Start()
     {
+        if (videoOnScreen && hideScreenWhenIdle && videoPlayer == null)
+        {
+            Renderer idle = SceneScreen();
+            if (idle != null) idle.enabled = false; // shown when the video is ready
+        }
         // The samples are computed off the main thread (a few million sine evaluations), the clip is made when they are there.
         // Resources/IntroPad (any looping clip) replaces the generated pad when it exists.
         if (introSound && Resources.Load<AudioClip>("IntroPad") == null) padTask = Task.Run(PadSamples);
