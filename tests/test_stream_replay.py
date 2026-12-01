@@ -62,3 +62,21 @@ def test_server_returns_the_latest_snapshot():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_server_answers_a_track_request():
+    flight = {"id": "A 1", "t": [0, 60, 120], "lat": [40.0, 41.0, 42.0], "lon": [20.0, 21.0, 22.0],
+              "fl": [100, 200, 300], "hdg": [30, 30, 30]}
+    snapshot = sr.Snapshot()
+    snapshot.replay = ({"A 1": flight}, 0, 90)
+    server = sr.make_server("127.0.0.1", 0, snapshot)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}/positions?track=A%201"
+        with urllib.request.urlopen(url) as response:
+            body = json.loads(response.read())
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert body["flight_id"] == "A 1"
+    assert body["lat"] == [40.0, 41.0, 41.5] and body["fl"] == [100, 200, 250]

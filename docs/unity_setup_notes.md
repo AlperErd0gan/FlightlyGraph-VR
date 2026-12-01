@@ -366,7 +366,7 @@ Posters** add one to each poster totem. Settings: `target`, `title`, `standPoint
 
 ## 16. Live stream (TASKS B41)
 
-Off by default: tick **Live Stream** on `DataDashboard`, or start a build with `-stream`.
+On by default: **Live Stream** on `DataDashboard` (or start a build with `-stream`). A scene already saved with it unticked keeps that value.
 `LiveFlights` is then added at runtime; no other scene setup and no Player
 Settings change (it uses `HttpClient`, not `UnityWebRequest`).
 

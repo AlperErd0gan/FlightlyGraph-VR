@@ -48,7 +48,7 @@ public static class ControlsHelp
         R("Map / 3D view", "B (or dashboard: Map view)", "dashboard: Map view", "M"),
         R("Map: flat / dome", "Dome button (on the map)", "same", "G"),
         R("Live flights", "dashboard: Live flights", "same", "P, [ / ] speed"),
-        R(LiveStreamRow, "L key on the PC", "L key on the PC", "L"),
+        R(LiveStreamRow, "dashboard: Controls", "same", "L"),
         R(StreamGraphRow, "dashboard: Controls", "same", "J"),
         R("Go to graph centre", "R3 (right stick click)", "Controls page button", "H"),
         R("Start screen (Home)", "Home on left wrist (turn it to you)", "same", "Home (lower left) or Home key"),

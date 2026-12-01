@@ -9,6 +9,9 @@ interpolated between the path points), one JSON object:
   flight_id, origin, destination, operator, aircraft_type, event_time (UTC),
   lat, lon, fl (flight level), hdg (degrees from true north)
 
+A track request (?track=FLIGHT_ID) answers with one flight's path from take-off up to
+now: time, flight_id, lat[], lon[], fl[] (empty lists when it is not in the air).
+
 Sinks (any combination):
   --out FILE|-     JSON lines
   --serve PORT     http://127.0.0.1:PORT/positions: latest position of every flight
@@ -34,6 +37,7 @@ import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 PROCESSED = ROOT / "data" / "processed"
@@ -147,6 +151,18 @@ def events_at(flights, start_epoch, t):
     return events
 
 
+def track_reply(flight, flight_id, start_epoch, t):
+    """The path flown up to `t`, ending at the flight's position now; never the part still to come."""
+    lat, lon, fl = [], [], []
+    state = state_at(flight, t) if flight is not None else None
+    if state is not None:
+        flown = [i for i, time_i in enumerate(flight["t"]) if time_i < t]
+        lat = [flight["lat"][i] for i in flown] + [state[0]]
+        lon = [flight["lon"][i] for i in flown] + [state[1]]
+        fl = [flight["fl"][i] for i in flown] + [state[2]]
+    return {"time": iso(start_epoch + t), "flight_id": flight_id, "lat": lat, "lon": lon, "fl": fl}
+
+
 # ------------------------------------------------------------------ sinks
 
 class Snapshot:
@@ -154,6 +170,12 @@ class Snapshot:
 
     def __init__(self):
         self.body = b'{"time":null,"positions":[]}'
+        self.replay = ({}, 0, 0)    # flights by id, startEpoch, t: replaced as one, read by the server thread
+
+    def track(self, flight_id):
+        flights, start_epoch, t = self.replay
+        return json.dumps(track_reply(flights.get(flight_id), flight_id, start_epoch, t),
+                          separators=(",", ":")).encode()
 
     def update(self, stamp, step, speed, events):
         self.body = json.dumps({"time": stamp, "step": step, "speed": speed, "positions": events},
@@ -163,10 +185,12 @@ class Snapshot:
 def make_server(host, port, snapshot):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            if self.path.split("?")[0] != "/positions":
+            address = urlsplit(self.path)
+            if address.path != "/positions":
                 self.send_error(404)
                 return
-            body = snapshot.body
+            wanted = parse_qs(address.query).get("track")
+            body = snapshot.track(wanted[0]) if wanted else snapshot.body
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -228,6 +252,7 @@ def main(argv=None):
     print(f"{len(flights)} flights, from {iso(start_epoch + offset)} UTC, speed {args.speed:g}x", file=sys.stderr)
 
     snapshot = Snapshot()
+    by_id = {str(f["id"]): f for f in flights}
     server = out = None
     if args.serve:
         server = make_server(args.host, args.serve, snapshot)
@@ -248,6 +273,7 @@ def main(argv=None):
             events = events_at(flights, start_epoch, t)
             sent += len(events)
             snapshot.update(iso(start_epoch + t), args.step, args.speed, events)
+            snapshot.replay = (by_id, start_epoch, t)
             if out:
                 out.writelines(json.dumps(e, separators=(",", ":")) + "\n" for e in events)
             tick += 1

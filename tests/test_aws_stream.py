@@ -74,9 +74,12 @@ def put_raw(cloud, tmp_path):
         cloud.objects[f"raw/{name}"] = (tmp_path / name).read_bytes()
 
 
-def ask(now, monkeypatch, token="secret"):
+def ask(now, monkeypatch, token="secret", track=None):
     monkeypatch.setattr(lambda_feed.time, "time", lambda: now)
-    return lambda_feed.handler({"headers": {"x-feed-token": token}}, None)
+    event = {"headers": {"x-feed-token": token}}
+    if track is not None:
+        event["queryStringParameters"] = {"track": track}
+    return lambda_feed.handler(event, None)
 
 
 SEVEN = 7 * 3600                # 07:00 UTC of any day: seconds since 1970 modulo a day
@@ -108,6 +111,23 @@ def test_feed_keeps_the_file_and_sees_a_new_build(cloud, tmp_path, monkeypatch):
     cloud.objects[lambda_build.OUT] = json.dumps(newer).encode()
     assert json.loads(ask(NOW + 2, monkeypatch)["body"])["positions"]          # still the cached one
     assert json.loads(ask(NOW + 100, monkeypatch)["body"])["positions"] == []
+
+
+def test_track_is_the_path_up_to_now(cloud, tmp_path, monkeypatch):
+    assert json.loads(ask(NOW, monkeypatch, track="1")["body"])["lat"] == []      # not built yet
+    put_raw(cloud, tmp_path)
+    lambda_build.handler({}, None)
+    positions = json.loads(ask(NOW + 100, monkeypatch)["body"])["positions"]
+    now_at = positions[0]
+    body = json.loads(ask(NOW + 100, monkeypatch, track=now_at["flight_id"])["body"])
+    assert set(body) == {"time", "flight_id", "lat", "lon", "fl"}
+    assert (body["lat"][-1], body["lon"][-1], body["fl"][-1]) == (now_at["lat"], now_at["lon"], now_at["fl"])
+    assert len(body["lat"]) == len(body["lon"]) == len(body["fl"]) >= 2
+    assert max(body["lon"]) == now_at["lon"]                    # flying east: nothing of what is still to come
+    for when, wanted in ((NOW - 3 * 3600, "1"), (NOW, "no-such-flight")):
+        reply = ask(when, monkeypatch, track=wanted)
+        assert reply["statusCode"] == 200 and json.loads(reply["body"])["lat"] == []
+    assert ask(NOW, monkeypatch, token="wrong", track="1")["statusCode"] == 403
 
 
 def test_speed_moves_the_replay_clock():

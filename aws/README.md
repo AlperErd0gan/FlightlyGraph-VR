@@ -1,8 +1,7 @@
 # On-demand flight replay on AWS (TASKS B41)
 
-**Not tested on AWS yet.** Tested locally: both handlers (also on the real February 2021 files),
-the zips' contents, `deploy.sh` against a stand-in `aws` command, and `cfn-lint` on the template.
-The arm64 build zip has not been run on Linux.
+Run on AWS on 2026-12-01 with February 2021 (stack made in the console): build and feed work, and
+Unity on Windows reads the feed. `deploy.sh` itself has only been run against a stand-in `aws` command.
 
 ```text
 raw files -> S3 raw/ -> build Lambda (scripts/build_flight_sim.py) -> S3 built/flights_ectrl.json
@@ -13,6 +12,11 @@ Unity (L) -- GET + token --> function URL -> feed Lambda -> positions at this mo
 The build runs once, when you start it. The feed does work only when Unity asks: it computes where
 every flight is now on the replay clock. With `SPEED=1` the replayed time of day is the current
 **UTC** time of day; `SPEED=60` plays one minute of traffic per second.
+
+When an aircraft is selected, Unity asks once for its path: the same address and token with
+`?track=<flight_id>`. The reply is `{"time", "flight_id", "lat": [], "lon": [], "fl": []}`, from
+take-off up to now (the last point is the current position); empty lists when the flight is not in
+the air. The normal reply is unchanged.
 
 ## Licence
 
@@ -36,7 +40,7 @@ address or token, and remove everything after use.
 5. `aws/deploy.sh build` (busiest day of the month, or `build 2021-02-12`).
 6. Copy `aws/live_feed.txt` (address and token, gitignored) to Unity's `persistentDataPath`. Press
    L once and the Console shows the folder (`LiveFlights: feed ... (cloud file: ...)`).
-7. Unity: tick **Live Stream** on `DataDashboard` (or start with `-stream`), Play, map view, L.
+7. Unity: check **Live Stream** is ticked on `DataDashboard` (default), Play, dashboard → Controls → **Live stream** (or L).
 8. Afterwards: `aws/deploy.sh down` (functions and address), then `aws/deploy.sh purge` (bucket and
    data).
 
