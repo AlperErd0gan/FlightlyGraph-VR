@@ -13,9 +13,7 @@ Sinks (any combination):
   --out FILE|-     JSON lines
   --serve PORT     http://127.0.0.1:PORT/positions: latest position of every flight
                    under way (read by Assets/Scripts/LiveFlights.cs; the local stand-in
-                   for Lambda + DynamoDB + API)
-  --kinesis NAME   Amazon Kinesis data stream (needs boto3 and aws/deploy.sh up;
-                   NOT TESTED against AWS)
+                   for the cloud feed, aws/lambda_feed.py, which uses events_at too)
 
 Examples:
   python scripts/stream_replay.py --synthetic 1500 --serve 8765
@@ -23,13 +21,12 @@ Examples:
   python scripts/stream_replay.py --synthetic 5 --duration 5 --out -
 
 Licence: events made from flights_ectrl.json are derived EUROCONTROL data. They are
-only served on this computer, not sent to Kinesis without --allow-licensed-upload, and a file inside the repository must be named
+only served on this computer, and a file inside the repository must be named
 *_ectrl.jsonl (gitignored).
 """
 import argparse
 import json
 import math
-import os
 import random
 import sys
 import threading
@@ -41,8 +38,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PROCESSED = ROOT / "data" / "processed"
 LOOPBACK = ("127.0.0.1", "localhost")
-EVENTS_PER_RECORD = 20          # Firehose bills small records as 5 KB
-RECORDS_PER_PUT = 500           # PutRecords limit
 
 
 # ------------------------------------------------------------------ flights
@@ -152,16 +147,6 @@ def events_at(flights, start_epoch, t):
     return events
 
 
-def kinesis_records(events, run, tick, size=EVENTS_PER_RECORD):
-    """Newline-separated events of one tick, several per record. The partition key
-    "run.tick.chunk.chunks" lets the consumer (aws/lambda_stream.py) tell when a tick is complete."""
-    chunks = (len(events) + size - 1) // size
-    for n in range(chunks):
-        chunk = events[n * size:(n + 1) * size]
-        yield {"Data": "".join(json.dumps(e, separators=(",", ":")) + "\n" for e in chunk).encode(),
-               "PartitionKey": f"{run}.{tick}.{n}.{chunks}"}
-
-
 # ------------------------------------------------------------------ sinks
 
 class Snapshot:
@@ -221,24 +206,17 @@ def main(argv=None):
     p.add_argument("--out", help="JSON lines file, or - for the screen")
     p.add_argument("--serve", type=int, metavar="PORT")
     p.add_argument("--host", default="127.0.0.1", help="for --serve; other addresses only with --synthetic")
-    p.add_argument("--kinesis", metavar="STREAM")
-    p.add_argument("--allow-licensed-upload", action="store_true",
-                   help="send EUROCONTROL-derived events to AWS (only with EUROCONTROL's permission)")
     args = p.parse_args(argv)
 
-    if not (args.out or args.serve or args.kinesis):
-        p.error("choose at least one of --out, --serve, --kinesis")
+    if not (args.out or args.serve):
+        p.error("choose at least one of --out, --serve")
     if args.step <= 0 or args.duration <= 0 or args.speed < 0:
         p.error("--step and --duration must be positive, --speed not negative")
     licensed = args.synthetic <= 0
     if args.serve and licensed and args.host not in LOOPBACK:
         p.error("licensed data is only served on this computer (127.0.0.1)")
-    if args.kinesis and licensed and not args.allow_licensed_upload:
-        p.error("licensed data is not uploaded: use --synthetic, or --allow-licensed-upload "
-                "once EUROCONTROL has agreed")
     if args.out and not output_allowed(args.out, licensed):
         p.error("licensed events inside the repository need a name ending in _ectrl.jsonl")
-
     offset = parse_start(args.start)
     if licensed:
         start_epoch, flights = load_flights(args.input)
@@ -250,14 +228,11 @@ def main(argv=None):
     print(f"{len(flights)} flights, from {iso(start_epoch + offset)} UTC, speed {args.speed:g}x", file=sys.stderr)
 
     snapshot = Snapshot()
-    server = client = out = None
+    server = out = None
     if args.serve:
         server = make_server(args.host, args.serve, snapshot)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         print(f"serving http://{args.host}:{args.serve}/positions", file=sys.stderr)
-    if args.kinesis:
-        import boto3            # only needed for this sink: pip install boto3
-        client = boto3.client("kinesis", region_name=os.environ.get("AWS_REGION"))
     if args.out:
         out = sys.stdout if args.out == "-" else open(args.out, "w", encoding="utf-8")
 
@@ -275,12 +250,6 @@ def main(argv=None):
             snapshot.update(iso(start_epoch + t), args.step, args.speed, events)
             if out:
                 out.writelines(json.dumps(e, separators=(",", ":")) + "\n" for e in events)
-            if client:
-                records = list(kinesis_records(events, run, tick))
-                for i in range(0, len(records), RECORDS_PER_PUT):
-                    reply = client.put_records(StreamName=args.kinesis, Records=records[i:i + RECORDS_PER_PUT])
-                    if reply.get("FailedRecordCount"):
-                        print(f"Kinesis refused {reply['FailedRecordCount']} records", file=sys.stderr)
             tick += 1
             if args.speed > 0:
                 time.sleep(max(0.0, began + tick * args.step / args.speed - time.monotonic()))

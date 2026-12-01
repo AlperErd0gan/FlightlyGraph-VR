@@ -1,53 +1,64 @@
-# Live stream on AWS (TASKS B41)
+# On-demand flight replay on AWS (TASKS B41)
 
-**Not tested on AWS yet.** Tested locally: the producer, the Lambda code against a fake
-table, and `cfn-lint` on the template.
+**Not tested on AWS yet.** Tested locally: both handlers (also on the real February 2021 files),
+the zips' contents, `deploy.sh` against a stand-in `aws` command, and `cfn-lint` on the template.
+The arm64 build zip has not been run on Linux.
 
 ```text
-scripts/stream_replay.py --kinesis -> Kinesis -> Lambda -> DynamoDB -> function URL -> Unity (L)
-                                         └─> Firehose -> S3 bronze/
+raw files -> S3 raw/ -> build Lambda (scripts/build_flight_sim.py) -> S3 built/flights_ectrl.json
+                                                                            |
+Unity (L) -- GET + token --> function URL -> feed Lambda -> positions at this moment
 ```
+
+The build runs once, when you start it. The feed does work only when Unity asks: it computes where
+every flight is now on the replay clock. With `SPEED=1` the replayed time of day is the current
+**UTC** time of day; `SPEED=60` plays one minute of traffic per second.
+
+## Licence
+
+The inputs and the built file are EUROCONTROL data (research licence). Upload only if EUROCONTROL
+allows it for raw files and served positions, and keep their written answer. Anyone with
+`aws/live_feed.txt` can read the flights while the stack exists: copy it privately, never show the
+address or token, and remove everything after use.
 
 ## Set up (Mac)
 
-1. AWS account with MFA and a **budget alert**. An IAM user with MFA that may create
-   CloudFormation, IAM roles, Kinesis, Firehose, Lambda, DynamoDB, S3 and log groups
-   (`AdministratorAccess` is the simple choice for a personal account) plus
-   `SignInLocalDevelopmentAccess`.
+1. AWS account with MFA and a budget alert (Free plan: access stops when the credits run out).
 2. ```sh
-   brew install awscli                       # `aws login` needs 2.32.0 or later
-   aws login --profile flightly
-   python3 -m venv .venv && .venv/bin/pip install boto3 "botocore[crt]"
+   brew install awscli uv                    # `aws login` needs 2.32.0 or later
+   aws login --profile flightly              # choose your project
    ```
-3. `aws/deploy.sh up` (region `eu-west-3`; `WITH_FIREHOSE=false` leaves out the S3 lake,
-   for example if your plan refuses Firehose).
-4. Copy `aws/live_feed.txt` (address and token, gitignored) to Unity's
-   `persistentDataPath`. Press L once and the Console shows the folder
-   (`LiveFlights: feed ... (cloud file: ...)`).
-5. Stream:
-   ```sh
-   AWS_PROFILE=flightly AWS_REGION=eu-west-3 .venv/bin/python scripts/stream_replay.py \
-     --synthetic 600 --step 60 --duration 300 --kinesis <StreamName printed by deploy.sh>
-   ```
-6. Unity: tick **Live Stream** on `DataDashboard` (or start with `-stream`), Play, map view, L.
-7. **After the demo: `aws/deploy.sh down`.** The stream costs money while it exists.
-   `aws/deploy.sh purge` then removes the bucket.
+3. `aws/deploy.sh up` (region: the profile's, or `AWS_REGION=...`). Creates the private bucket and
+   the two functions. No flight data is sent.
+4. `aws/deploy.sh upload --allow-licensed-upload`: sends the two raw files of `MONTH` (2021-02,
+   from `new_data/`) and `data/processed/nodes_ectrl.json`, `edges_ectrl.json` (graph files, built
+   locally).
+5. `aws/deploy.sh build` (busiest day of the month, or `build 2021-02-12`).
+6. Copy `aws/live_feed.txt` (address and token, gitignored) to Unity's `persistentDataPath`. Press
+   L once and the Console shows the folder (`LiveFlights: feed ... (cloud file: ...)`).
+7. Unity: tick **Live Stream** on `DataDashboard` (or start with `-stream`), Play, map view, L.
+8. Afterwards: `aws/deploy.sh down` (functions and address), then `aws/deploy.sh purge` (bucket and
+   data).
+
+Other months: put their raw files in `new_data/` (or set `RAW_DIR`) and use
+`MONTH=2025-08` with `up`, `upload` and `build`. Larger months need more build memory and time
+than February 2021 (about 0.5 GB and under 30 s on the Mac).
+
+## Cost
+
+Unity asks about once a second only while L is on. With February 2021 a reply is 20 to 50 KB, so
+roughly 0.2 GB and 3,600 requests per hour. The bucket holds about 120 MB until `purge`.
 
 ## Check when something is missing
 
 | Symptom | Look at |
 |---|---|
 | `deploy.sh up` fails | CloudFormation console → stack `flightly-live` → Events |
-| Stack is in `ROLLBACK_COMPLETE` | A failed first creation cannot be updated: `aws/deploy.sh down`, then `up` again (IAM permissions can take a moment to apply) |
-| Plan refuses Kinesis or Firehose | Firehose: `WITH_FIREHOSE=false`. Kinesis: it needs a paid plan; check first that your credits still apply |
-| Producer finds no credentials | `eval "$(aws configure export-credentials --profile flightly --format env)"`, then run it without `AWS_PROFILE` |
+| Stack is in `ROLLBACK_COMPLETE` | A failed first creation cannot be updated: `aws/deploy.sh down`, then `up` again |
+| `AccessDenied` or a memory limit | The Free plan or the project forbids it: the stack Events name the action |
+| `build` fails | CloudWatch log of the build function (missing upload, wrong `MONTH`, out of memory) |
 | Console: `no feed ... 403` | `live_feed.txt` is old: copy it again |
-| No aircraft | Is the producer running? CloudWatch logs of the consumer function |
-| Nothing in `bronze/` | Firehose buffers 60 s; check `bronze-errors/` |
+| No aircraft, no error | Not built yet (`deploy.sh build`), or the map view is not open |
 
-## Safety
-
-- The function URL is reachable from the internet and refuses requests without the token.
-  Anyone with `live_feed.txt` can read the feed and cause (small) costs.
-- Use `--synthetic`. EUROCONTROL data is refused without `--allow-licensed-upload`; do not
-  use that flag before EUROCONTROL has agreed.
+Without AWS: `python scripts/stream_replay.py --serve 8765` gives Unity the same kind of feed from
+`data/processed/flights_ectrl.json` on the same computer.

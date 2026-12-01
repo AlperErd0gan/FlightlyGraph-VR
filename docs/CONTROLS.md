@@ -339,6 +339,12 @@ the tour switches the stream off.
 | Action | Controller / hands | Keyboard |
 |---|---|---|
 | Live stream on / off | keyboard only | L |
+| Stream graph on / off | dashboard → Controls → **Stream graph** | J |
+
+**Stream graph** empties the graph and builds it again from the feed: each new flight
+brings in its two airports and its route (`revealsPerSecond`, 25). Switching it off,
+or the live stream stopping, brings the whole graph back. It needs origin and
+destination in the feed (local replay, or the current feed Lambda zip).
 
 ## Guided tour (dashboard → Tour)
 

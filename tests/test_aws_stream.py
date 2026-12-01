@@ -1,84 +1,144 @@
-"""The cloud path without AWS: producer records -> consumer -> table -> api."""
-import base64
+"""The cloud path without AWS: raw files -> build handler -> flights file -> feed handler."""
+import io
 import json
+import shutil
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "aws"))
-import lambda_stream  # noqa: E402
-import render  # noqa: E402
+for folder in ("scripts", "aws", "tests"):
+    sys.path.insert(0, str(ROOT / folder))
+import lambda_build  # noqa: E402
+import lambda_feed  # noqa: E402
+import package  # noqa: E402
 import stream_replay as sr  # noqa: E402
+from test_flight_sim import FLIGHT_HEADER, POINT_HEADER, flight, write_csv_gz  # noqa: E402  (invented flights)
 
 
-class Refused(Exception):
-    response = {"Error": {"Code": "ConditionalCheckFailedException"}}
+class Missing(Exception):
+    response = {"Error": {"Code": "404"}}
 
 
-class FakeTable:
+class Denied(Exception):
+    response = {"Error": {"Code": "403"}}
+
+
+class FakeS3:
     def __init__(self):
-        self.items = {}
+        self.objects = {}
+        self.gets = 0
+        self.error = Missing
 
-    def put_item(self, Item, ConditionExpression, ExpressionAttributeValues):
-        old = self.items.get(Item["id"])
-        if old and old["seq"] > ExpressionAttributeValues[":s"]:
-            raise Refused()
-        self.items[Item["id"]] = Item
+    def download_file(self, bucket, key, path):
+        Path(path).write_bytes(self.objects[key])
 
-    def scan(self, ExclusiveStartKey=0):    # two pages
-        items = list(self.items.values())
-        page = {"Items": items[ExclusiveStartKey:ExclusiveStartKey + 2]}
-        if ExclusiveStartKey + 2 < len(items):
-            page["LastEvaluatedKey"] = ExclusiveStartKey + 2
-        return page
+    def upload_file(self, path, bucket, key):
+        self.objects[key] = Path(path).read_bytes()
+
+    def head_object(self, Bucket, Key):
+        if Key not in self.objects:
+            raise self.error()
+        return {"ETag": str(hash(self.objects[Key]))}
+
+    def get_object(self, Bucket, Key):
+        self.gets += 1
+        return {"Body": io.BytesIO(self.objects[Key])}
 
 
 @pytest.fixture
-def table(monkeypatch):
-    fake = FakeTable()
-    monkeypatch.setattr(lambda_stream, "_table", fake)
+def cloud(monkeypatch):
+    fake = FakeS3()
+    monkeypatch.setattr(lambda_build, "_s3", fake)
+    monkeypatch.setattr(lambda_feed, "_s3", fake)
+    monkeypatch.setattr(lambda_feed, "_cache", {"etag": None, "data": None, "checked": 0.0})
+    monkeypatch.setenv("BUCKET", "lake")
+    monkeypatch.setenv("MONTH", "2025-08")
     monkeypatch.setenv("TOKEN", "secret")
+    monkeypatch.setenv("SPEED", "1")
     return fake
 
 
-def records(run, tick, count=45):
-    events = [{"flight_id": f"S{i}", "event_time": f"2030-01-01T00:00:{tick:02d}", "lat": 1, "lon": 2,
-               "fl": 300, "hdg": 90} for i in range(count)]
-    return [{"kinesis": {"partitionKey": r["PartitionKey"], "data": base64.b64encode(r["Data"]).decode()}}
-            for r in sr.kinesis_records(events, run, tick)]
+def put_raw(cloud, tmp_path):
+    names = lambda_build.raw_names("2025-08")
+    assert names["--flights"] == "Flights_20250801_20250831.csv.gz"
+    write_csv_gz(tmp_path / names["--flights"], FLIGHT_HEADER, [flight("1", "AAAA", "BBBB", "06:30", "08:00")])
+    write_csv_gz(tmp_path / names["--points"], POINT_HEADER, [
+        ["1", "0", "01-08-2025 06:30:00", "100", "40.0", "20.0"],
+        ["1", "1", "01-08-2025 08:00:00", "100", "40.0", "30.0"]])
+    (tmp_path / names["--nodes"]).write_text(json.dumps([{"id": "AAAA"}, {"id": "BBBB"}]))
+    (tmp_path / names["--edges"]).write_text(json.dumps([{"source": "AAAA", "target": "BBBB"}]))
+    for name in names.values():
+        cloud.objects[f"raw/{name}"] = (tmp_path / name).read_bytes()
 
 
-def ask(token="secret"):
-    return lambda_stream.api({"headers": {"x-feed-token": token}}, None)
+def ask(now, monkeypatch, token="secret"):
+    monkeypatch.setattr(lambda_feed.time, "time", lambda: now)
+    return lambda_feed.handler({"headers": {"x-feed-token": token}}, None)
 
 
-def test_api_returns_the_newest_complete_tick(table):
-    lambda_stream.consumer({"Records": records(1, 1)}, None)
-    lambda_stream.consumer({"Records": records(1, 2)[:2]}, None)     # not complete yet
-    body = json.loads(ask()["body"])
-    assert (body["time"], len(body["positions"])) == ("2030-01-01T00:00:01", 45)
-    lambda_stream.consumer({"Records": records(1, 2)[2:]}, None)
-    assert json.loads(ask()["body"])["time"] == "2030-01-01T00:00:02"
+SEVEN = 7 * 3600                # 07:00 UTC of any day: seconds since 1970 modulo a day
+NOW = 20000 * 86400 + SEVEN
 
 
-def test_late_records_do_not_replace_newer_ones(table):
-    lambda_stream.consumer({"Records": records(1, 9)}, None)         # slot 1
-    lambda_stream.consumer({"Records": records(1, 1)}, None)         # same slot, older
-    assert json.loads(ask()["body"])["time"] == "2030-01-01T00:00:09"
-    lambda_stream.consumer({"Records": records(2, 0, count=5)}, None)  # replay restarted
-    assert len(json.loads(ask()["body"])["positions"]) == 5
+def test_build_then_feed(cloud, tmp_path, monkeypatch):
+    put_raw(cloud, tmp_path)
+    assert json.loads(ask(NOW - 100, monkeypatch)["body"]) == {"time": None, "positions": []}   # not built yet
+    result = lambda_build.handler({}, None)
+    assert result["built"] == lambda_build.OUT
+
+    body = json.loads(ask(NOW, monkeypatch)["body"])
+    assert body["time"] == "2025-08-01T07:00:00"                    # the current time of day, on the built day
+    data = json.loads(cloud.objects[lambda_build.OUT])
+    expected = sr.events_at(data["flights"], data["startEpoch"], SEVEN)
+    assert body["positions"] == [{k: e[k] for k in lambda_feed.FIELDS} for e in expected]
+    assert set(body["positions"][0]) == {"flight_id", "origin", "destination", "lat", "lon", "fl", "hdg"}
 
 
-def test_api_needs_the_token(table):
-    assert ask("wrong")["statusCode"] == 403
-    assert lambda_stream.api({}, None)["statusCode"] == 403
-    assert json.loads(ask()["body"]) == {"time": None, "positions": []}
+def test_feed_keeps_the_file_and_sees_a_new_build(cloud, tmp_path, monkeypatch):
+    put_raw(cloud, tmp_path)
+    lambda_build.handler({}, None)
+    ask(NOW, monkeypatch)
+    ask(NOW + 1, monkeypatch)
+    assert cloud.gets == 1
+    newer = json.loads(cloud.objects[lambda_build.OUT])
+    newer["flights"] = []
+    cloud.objects[lambda_build.OUT] = json.dumps(newer).encode()
+    assert json.loads(ask(NOW + 2, monkeypatch)["body"])["positions"]          # still the cached one
+    assert json.loads(ask(NOW + 100, monkeypatch)["body"])["positions"] == []
 
 
-def test_template_contains_the_code_once_per_function():
-    text = render.render()
-    assert "@CODE@\n" not in text.split("Resources:")[1]
-    assert text.count("def consumer(event, context):") == 2
+def test_speed_moves_the_replay_clock():
+    data = {"flights": [], "startEpoch": 0, "durationSec": 108000}
+    assert lambda_feed.snapshot(data, 86400 * 3 + 90, 1)["time"] == "1970-01-01T00:01:30"
+    assert lambda_feed.snapshot(data, 90, 60)["time"] == "1970-01-01T01:30:00"
+
+
+def test_feed_needs_the_token_and_does_not_hide_errors(cloud, monkeypatch):
+    assert ask(NOW, monkeypatch, token="wrong")["statusCode"] == 403
+    assert lambda_feed.handler({}, None)["statusCode"] == 403
+    cloud.error = Denied
+    with pytest.raises(Denied):
+        ask(NOW, monkeypatch)
+
+
+def test_failed_build_is_an_error(cloud, tmp_path, monkeypatch):
+    import build_flight_sim
+    put_raw(cloud, tmp_path)
+    monkeypatch.setattr(build_flight_sim, "main", lambda args: 1)
+    with pytest.raises(RuntimeError):
+        lambda_build.handler({}, None)
+    assert lambda_build.OUT not in cloud.objects
+
+
+def test_feed_package_holds_the_code_and_nothing_else(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    first = package.make(out, package.FEED_FILES, "feed")
+    with zipfile.ZipFile(first) as z:
+        assert sorted(z.namelist()) == ["lambda_feed.py", "stream_replay.py"]
+    shutil.rmtree(out)
+    out.mkdir()
+    assert package.make(out, package.FEED_FILES, "feed").name == first.name   # same code, same name

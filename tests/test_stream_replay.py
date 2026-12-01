@@ -42,14 +42,6 @@ def test_synthetic_flights_join_their_airports():
         assert f["fl"][0] == f["fl"][-1] == 0
 
 
-def test_kinesis_records_hold_several_lines():
-    events = sr.events_at([dict(FLIGHT, id=f"T{i}") for i in range(45)], 0, 100)
-    records = list(sr.kinesis_records(events, 7, 3))
-    assert [r["PartitionKey"] for r in records] == ["7.3.0.3", "7.3.1.3", "7.3.2.3"]
-    assert len(records) == 3
-    assert sum(r["Data"].decode().count("\n") for r in records) == 45
-
-
 def test_licensed_output_needs_an_ignored_name(tmp_path):
     assert not sr.output_allowed(str(sr.ROOT / "events.jsonl"), True)
     assert sr.output_allowed(str(sr.ROOT / "events_ectrl.jsonl"), True)
@@ -70,10 +62,3 @@ def test_server_returns_the_latest_snapshot():
     finally:
         server.shutdown()
         server.server_close()
-
-
-def test_licensed_data_is_not_sent_to_kinesis_by_default(monkeypatch, capsys):
-    monkeypatch.setitem(sys.modules, "boto3", None)   # an import would raise ImportError
-    with pytest.raises(SystemExit):
-        sr.main(["--kinesis", "x"])
-    assert "--allow-licensed-upload" in capsys.readouterr().err

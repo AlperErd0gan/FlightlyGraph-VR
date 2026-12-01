@@ -147,6 +147,7 @@ public class DataDashboard : MonoBehaviour
         bool stream = liveStream || System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-stream") >= 0;
         ControlsHelp.ShowLiveStream = stream;
         if (stream && FindFirstObjectByType<LiveFlights>() == null) gameObject.AddComponent<LiveFlights>(); // still off until L
+        if (stream && FindFirstObjectByType<StreamGraph>() == null) gameObject.AddComponent<StreamGraph>();
 
         toggleAction = new InputAction("Toggle Dashboard", InputActionType.Button);
         toggleAction.AddBinding("<XRController>{LeftHand}/{MenuButton}");
@@ -538,6 +539,14 @@ public class DataDashboard : MonoBehaviour
                       rowHeight, fontSize);
         }
         y += 12f;
+        StreamGraph streamGraph = FindFirstObjectByType<StreamGraph>();
+        if (streamGraph != null && !controlsVoice)
+        {
+            // Above the button row, at the right: the table leaves that line free (FitRows).
+            UIKit.Button(content, streamGraph.Running ? "Stream graph: On" : "Stream graph: Off",
+                         () => { streamGraph.Toggle(); Show(Tab.Controls); }, W - 280f, y + 52f, 280f, 44f,
+                         streamGraph.Running ? UIKit.ButtonStyle.Primary : UIKit.ButtonStyle.Secondary, UIKit.SmallSize);
+        }
         if (recenter != null && !controlsVoice)
         {
             UIKit.Button(content, "Go to graph centre", recenter.Recenter, 0f, y, 250f, 44f,
@@ -560,7 +569,8 @@ public class DataDashboard : MonoBehaviour
     /// <summary>Row height / font size so a Controls table plus the buttons below it fit the page (26 / 17 at most).</summary>
     private void FitRows(int count, out float rowHeight, out float fontSize)
     {
-        const float chrome = 34f + 10f + 12f + 44f; // table header + bottom padding, gap, button row
+        // table header + bottom padding, gap, button row, and the stream graph's row when it is there
+        float chrome = 34f + 10f + 12f + 44f + (ControlsHelp.ShowLiveStream ? 52f : 0f);
         rowHeight = Mathf.Min(26f, (H - chrome) / Mathf.Max(1, count));
         fontSize = Mathf.Min(17f, rowHeight * 0.66f);
     }

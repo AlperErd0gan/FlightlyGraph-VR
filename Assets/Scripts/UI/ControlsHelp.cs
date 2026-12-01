@@ -25,8 +25,9 @@ public static class ControlsHelp
     public static bool ShowLiveStream;
 
     private const string LiveStreamRow = "Live stream (replay feed, on the map)";
+    private const string StreamGraphRow = "Stream graph (empty, then built from the feed)";
 
-    public static Row[] Rows => ShowLiveStream ? AllRows : System.Array.FindAll(AllRows, row => row.action != LiveStreamRow);
+    public static Row[] Rows => ShowLiveStream ? AllRows : System.Array.FindAll(AllRows, row => row.action != LiveStreamRow && row.action != StreamGraphRow);
 
     private static readonly Row[] AllRows =
     {
@@ -48,6 +49,7 @@ public static class ControlsHelp
         R("Map: flat / dome", "Dome button (on the map)", "same", "G"),
         R("Live flights", "dashboard: Live flights", "same", "P, [ / ] speed"),
         R(LiveStreamRow, "L key on the PC", "L key on the PC", "L"),
+        R(StreamGraphRow, "dashboard: Controls", "same", "J"),
         R("Go to graph centre", "R3 (right stick click)", "Controls page button", "H"),
         R("Start screen (Home)", "Home on left wrist (turn it to you)", "same", "Home (lower left) or Home key"),
         Section("Panels"),

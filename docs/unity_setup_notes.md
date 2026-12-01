@@ -379,5 +379,9 @@ Settings change (it uses `HttpClient`, not `UnityWebRequest`).
 Cloud feed (`aws/README.md`, not tested): put `live_feed.txt` (two lines: https address, token) in
 `Application.persistentDataPath`; it replaces `feedUrl`. The Console shows the folder when L is pressed.
 
+Stream graph (`StreamGraph`, added with the same switch; J or dashboard → Controls): the
+graph starts empty and is built from the flights the feed reports. Only airports and routes
+of the loaded graph can appear; load the `*_ectrl` files for the recorded or cloud feed.
+
 The local `feedUrl` is `127.0.0.1`, so a standalone Quest APK cannot reach it. Licensed data is
 only served to the same computer. Not tested in the headset.

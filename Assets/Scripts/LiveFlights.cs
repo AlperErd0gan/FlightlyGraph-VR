@@ -56,6 +56,8 @@ public class LiveFlights : MonoBehaviour
         public float lon;
         public float fl;
         public float hdg;
+        public string origin;      // null with a cloud feed deployed before the stream graph
+        public string destination;
     }
 
     [Serializable]
@@ -94,6 +96,9 @@ public class LiveFlights : MonoBehaviour
     private string url;
     private string token;
     private float wait;
+
+    /// <summary>Raised once for every flight that appears in the feed: origin and destination (ICAO).</summary>
+    public event Action<string, string> FlightSeen;
 
     public bool Shown { get; private set; }
     public int Count => aircraft.Count;
@@ -261,6 +266,7 @@ public class LiveFlights : MonoBehaviour
             {
                 a = new Aircraft { previous = report, latest = report };
                 aircraft.Add(report.flight_id, a);
+                FlightSeen?.Invoke(report.origin, report.destination);
             }
             else
             {
