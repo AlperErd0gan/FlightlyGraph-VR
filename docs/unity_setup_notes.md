@@ -335,8 +335,8 @@ Both live in `StartAmbience`, which `StartPanel` adds at runtime; no scene setup
 - **Hall TVs** (`ExpoScreens`, add it to a scene object): one looping video (`clip`, else the `video` file in StreamingAssets) on every object whose
   name starts with `ExpoTV_` (or the renderers in `screens`); paused during the start screen and with Reduce motion.
 
-- **Sound** (`introSound`, `introSoundVolume` 0.18): `Assets/Resources/IntroPad.wav` (a quiet A-minor pad, 8 s, loops
-  without a click; replace it with any looping clip of the same name to change the sound; if the file is missing the same
+- **Sound** (`introSound`, `introSoundVolume` 0.18): `Assets/Resources/IntroPad.wav` (24 s, stereo, 44.1 kHz;
+  replace it with any looping clip of the same name to change the sound; if the file is missing a quiet 8 s A-minor
   pad is generated at start), fading in with the start screen and out when the user starts. The Wit welcome is spoken over it,
   so keep it low. It is in the head (not at a place).
 - **Video** (`useBackgroundVideo`): put `intro_background.mp4` into `Assets/StreamingAssets/`. With `videoOnScreen`
