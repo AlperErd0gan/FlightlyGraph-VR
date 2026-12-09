@@ -37,6 +37,10 @@ Resources:
             Statement:
               - {Effect: Allow, Action: 's3:GetObject', Resource: !Sub 'arn:aws:s3:::${BucketName}/raw/*'}
               - {Effect: Allow, Action: 's3:PutObject', Resource: !Sub 'arn:aws:s3:::${BucketName}/built/*'}
+              - Effect: Allow    # so a missing points file is "not found" (404), not "access denied" (403)
+                Action: 's3:ListBucket'
+                Resource: !Sub 'arn:aws:s3:::${BucketName}'
+                Condition: {StringLike: {'s3:prefix': 'raw/*'}}
 
   FeedRole:     # reads the built file only: the raw files are never served
     Type: AWS::IAM::Role
@@ -50,11 +54,13 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              - {Effect: Allow, Action: 's3:GetObject', Resource: !Sub 'arn:aws:s3:::${BucketName}/built/flights_ectrl.json'}
+              - {Effect: Allow, Action: 's3:GetObject', Resource: !Sub 'arn:aws:s3:::${BucketName}/built/*'}
               - Effect: Allow    # so a missing file is "not found", not "access denied"
                 Action: 's3:ListBucket'
                 Resource: !Sub 'arn:aws:s3:::${BucketName}'
                 Condition: {StringLike: {'s3:prefix': 'built/*'}}
+              - {Effect: Allow, Action: 's3:PutObject', Resource: !Sub 'arn:aws:s3:::${BucketName}/built/*'}   # build claims
+              - {Effect: Allow, Action: 'lambda:InvokeFunction', Resource: !GetAtt Build.Arn}   # on-demand days
 
   Build:
     Type: AWS::Lambda::Function
@@ -71,7 +77,7 @@ Resources:
 
   BuildNoRetry:
     Type: AWS::Lambda::EventInvokeConfig
-    Properties: {FunctionName: !Ref Build, Qualifier: $LATEST, MaximumRetryAttempts: 0}
+    Properties: {FunctionName: !Ref Build, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 300}
 
   Feed:
     Type: AWS::Lambda::Function
@@ -83,7 +89,7 @@ Resources:
       Code: {S3Bucket: !Ref BucketName, S3Key: !Ref FeedCode}
       Timeout: 10
       MemorySize: 1024      # a cold start has to stay under Unity's 3 s timeout
-      Environment: {Variables: {BUCKET: !Ref BucketName, TOKEN: !Ref FeedToken, SPEED: !Ref Speed}}
+      Environment: {Variables: {BUCKET: !Ref BucketName, TOKEN: !Ref FeedToken, SPEED: !Ref Speed, BUILD_FUNCTION: !Ref Build}}
 
   BuildLog:
     Type: AWS::Logs::LogGroup

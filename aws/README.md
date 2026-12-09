@@ -4,7 +4,7 @@ Run on AWS on 2026-12-01 with February 2021 (stack made in the console): build a
 Unity on Windows reads the feed. `deploy.sh` itself has only been run against a stand-in `aws` command.
 
 ```text
-raw files -> S3 raw/ -> build Lambda (scripts/build_flight_sim.py) -> S3 built/flights_ectrl.json
+raw files -> S3 raw/ -> build Lambda (scripts/build_flight_sim.py) -> S3 built/<day>.json + built/latest.json
                                                                             |
 Unity (L) -- GET + token --> function URL -> feed Lambda -> positions at this moment
 ```
@@ -17,6 +17,20 @@ When an aircraft is selected, Unity asks once for its path: the same address and
 `?track=<flight_id>`. The reply is `{"time", "flight_id", "lat": [], "lon": [], "fl": []}`, from
 take-off up to now (the last point is the current position); empty lists when the flight is not in
 the air. The normal reply is unchanged.
+
+## Any day, built on demand
+
+`?days` lists the days that are built. Ask for another day (`?day=2024-03-05`) in a month that has a built
+day, and the feed starts the build for it and answers `{"time": null, "positions": [], "state": "building"}`;
+ask again every few seconds (about 30 s later the day plays). `state` can also be `failed` (tried again after
+10 minutes) or `unavailable` (month without data, or a date that does not exist: HTTP 400). A marker file
+`built/<day>.state.json` is written first, only if absent, so many requests start one build. Such builds never
+change `built/latest.json`: only `aws/deploy.sh build` does. The feed never reads `raw/`; the months it
+accepts are the months that already have a built day. A build costs a fraction of a cent; a built day
+(about 13 MB) stays in the bucket until `purge`.
+
+To build every day at once instead (about 2,070 days, roughly 35 minutes, about $2 once, about 0.4 USD a month of
+storage): `python3 aws/backfill.py backfill.log` (login first). It skips days that exist and can be stopped and run again.
 
 ## Licence
 
@@ -44,9 +58,14 @@ address or token, and remove everything after use.
 8. Afterwards: `aws/deploy.sh down` (functions and address), then `aws/deploy.sh purge` (bucket and
    data).
 
-Other months: put their raw files in `new_data/` (or set `RAW_DIR`) and use
-`MONTH=2025-08` with `up`, `upload` and `build`. Larger months need more build memory and time
-than February 2021 (about 0.5 GB and under 30 s on the Mac).
+Other months: put their `Flights_*` file in `new_data/` (or set `RAW_DIR`; one folder level below
+it is searched, so an unpacked `flights/<year>/` works) and run `MONTH=2025-08 aws/deploy.sh upload
+--allow-licensed-upload` and `MONTH=2025-08 aws/deploy.sh build`. Each build adds `built/<day>.json` and
+becomes `built/latest.json`, which the feed plays; `?day=YYYY-MM-DD` asks for another built day. Without
+that month's `Flight_Points_Actual_*` file the paths are great circles (real times, approximate route; no
+detours around closed airspace). Measured on the Mac for August 2025 without points: 28,548 flights,
+build 20 s and 0.7 GB, built file 13.6 MB; the feed holds it in 0.14 GB, answers in about 12 ms, and a
+reply with about 3,000 aircraft is 315 KB.
 
 ## Cost
 
