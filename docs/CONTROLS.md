@@ -325,6 +325,27 @@ note. Possible, not necessarily bookable (no tickets, alliances, terminals).
 | Speed (15 s/s … 30 min/s) | speed button | click, or [ / ] |
 | Close | **X** | click |
 
+## Live stream (L)
+
+Enabled by default (**Live Stream** on `DataDashboard`, or a build started with
+`-stream`); nothing is shown until the dashboard button or L. Unticked: no button, L does nothing. A simulated live feed (TASKS B41): start `python scripts/stream_replay.py
+--synthetic 1500 --serve 8765` (or without `--synthetic` for the recorded day) on
+the same PC, open the map view and press **L**. Cyan aircraft move from their
+previous report to the latest one (one report behind). Map and dome only; no
+aircraft cards yet. With `live_feed.txt` present the cloud feed is used instead
+(`aws/README.md`). It closes the Live flights panel, and opening that panel or
+the tour switches the stream off.
+
+| Action | Controller / hands | Keyboard |
+|---|---|---|
+| Live stream on / off | dashboard → Controls → **Live stream** (opens the map) | L |
+| Stream graph on / off | dashboard → Controls → **Stream graph** | J |
+
+**Stream graph** empties the graph and builds it again from the feed: each new flight
+brings in its two airports and its route (`revealsPerSecond`, 25). Switching it off,
+or the live stream stopping, brings the whole graph back. It needs origin and
+destination in the feed (local replay, or the current feed Lambda zip).
+
 ## Guided tour (dashboard → Tour)
 
 | Action | Controller / hands | Editor |

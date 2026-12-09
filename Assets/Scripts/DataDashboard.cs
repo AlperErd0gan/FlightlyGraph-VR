@@ -46,6 +46,8 @@ public class DataDashboard : MonoBehaviour
     public GeoMapView geoMap;
     [Tooltip("Live flights (flight simulation panel), opened from the sidebar. Found in the scene if unset; added to this object if the scene has none.")]
     public FlightPanel flights;
+    [Tooltip("Live stream (LiveFlights, key L or dashboard Controls page; TASKS B41). Off: nothing of it is added. A build can also be started with -stream.")]
+    public bool liveStream = true;
     [Tooltip("Selecting an airport while the dashboard is open switches to the Selected page.")]
     public bool followSelection = true;
     [Tooltip("Picking an airport (Find, Airports, Insights) turns you (the XR Origin) to face it.")]
@@ -142,6 +144,10 @@ public class DataDashboard : MonoBehaviour
         if (geoMap == null) geoMap = gameObject.AddComponent<GeoMapView>();
         if (flights == null) flights = FindFirstObjectByType<FlightPanel>();
         if (flights == null) flights = gameObject.AddComponent<FlightPanel>();
+        bool stream = liveStream || System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-stream") >= 0;
+        ControlsHelp.ShowLiveStream = stream;
+        if (stream && FindFirstObjectByType<LiveFlights>() == null) gameObject.AddComponent<LiveFlights>(); // still off until L
+        if (stream && FindFirstObjectByType<StreamGraph>() == null) gameObject.AddComponent<StreamGraph>();
 
         toggleAction = new InputAction("Toggle Dashboard", InputActionType.Button);
         toggleAction.AddBinding("<XRController>{LeftHand}/{MenuButton}");
@@ -417,6 +423,20 @@ public class DataDashboard : MonoBehaviour
         geoMap.Toggle();
     }
 
+    private void ToggleLiveStream(LiveFlights live)
+    {
+        if (live.Shown)
+        {
+            live.Hide();
+            Show(Tab.Controls);
+            return;
+        }
+        // The aircraft are only drawn on the map: close the dashboard and open the map, so that they are seen.
+        Close();
+        if (geoMap != null && !geoMap.IsMap) geoMap.SetMap(true);
+        live.Show();
+    }
+
     private void UpdateDatasetText()
     {
         if (datasetText == null || graph == null || !graph.IsLoaded) return;
@@ -533,6 +553,22 @@ public class DataDashboard : MonoBehaviour
                       rowHeight, fontSize);
         }
         y += 12f;
+        StreamGraph streamGraph = FindFirstObjectByType<StreamGraph>();
+        if (streamGraph != null && !controlsVoice)
+        {
+            // Above the button row, at the right: the table leaves that line free (FitRows).
+            UIKit.Button(content, streamGraph.Running ? "Stream graph: On" : "Stream graph: Off",
+                         () => { streamGraph.Toggle(); Show(Tab.Controls); }, W - 280f, y + 52f, 280f, 44f,
+                         streamGraph.Running ? UIKit.ButtonStyle.Primary : UIKit.ButtonStyle.Secondary, UIKit.SmallSize);
+        }
+        LiveFlights liveFlights = FindFirstObjectByType<LiveFlights>();
+        if (liveFlights != null && !controlsVoice)
+        {
+            // Left of the stream graph button.
+            UIKit.Button(content, liveFlights.Shown ? "Live stream: On" : "Live stream: Off",
+                         () => ToggleLiveStream(liveFlights), W - 572f, y + 52f, 280f, 44f,
+                         liveFlights.Shown ? UIKit.ButtonStyle.Primary : UIKit.ButtonStyle.Secondary, UIKit.SmallSize);
+        }
         if (recenter != null && !controlsVoice)
         {
             UIKit.Button(content, "Go to graph centre", recenter.Recenter, 0f, y, 250f, 44f,
@@ -555,7 +591,8 @@ public class DataDashboard : MonoBehaviour
     /// <summary>Row height / font size so a Controls table plus the buttons below it fit the page (26 / 17 at most).</summary>
     private void FitRows(int count, out float rowHeight, out float fontSize)
     {
-        const float chrome = 34f + 10f + 12f + 44f; // table header + bottom padding, gap, button row
+        // table header + bottom padding, gap, button row, and the stream graph's row when it is there
+        float chrome = 34f + 10f + 12f + 44f + (ControlsHelp.ShowLiveStream ? 52f : 0f);
         rowHeight = Mathf.Min(26f, (H - chrome) / Mathf.Max(1, count));
         fontSize = Mathf.Min(17f, rowHeight * 0.66f);
     }

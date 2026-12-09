@@ -54,7 +54,8 @@ public class HubLabels : MonoBehaviour
             Transform node = anchors[i];
             Transform label = labels[i];
             // Airports hidden inside a collapsed city group (CityClusters) have no label.
-            bool shown = node.gameObject.activeInHierarchy;
+            bool shown = node.gameObject.activeInHierarchy &&
+                         (!node.TryGetComponent(out Renderer dot) || dot.enabled); // stream mask
             if (label.gameObject.activeSelf != shown) label.gameObject.SetActive(shown);
             if (!shown) continue;
             label.localScale = scale;
