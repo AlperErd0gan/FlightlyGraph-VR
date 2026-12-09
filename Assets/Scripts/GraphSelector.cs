@@ -179,7 +179,7 @@ public class GraphSelector : MonoBehaviour
 
         foreach (GraphEdge edge in graph.Edges)
         {
-            if (!edge.visible) continue;
+            if (!edge.visible || graph.StreamHidden(edge)) continue;
 
             Vector3[] points = edge.points;
             Vector3 prev = targetCamera.WorldToScreenPoint(points[0]);
@@ -213,7 +213,7 @@ public class GraphSelector : MonoBehaviour
 
         foreach (GraphEdge edge in graph.Edges)
         {
-            if (!edge.visible) continue;
+            if (!edge.visible || graph.StreamHidden(edge)) continue;
 
             Vector3[] points = edge.points;
             for (int i = 1; i < points.Length; i++)

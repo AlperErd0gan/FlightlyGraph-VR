@@ -21,7 +21,15 @@ public static class ControlsHelp
     /// <summary>Column title of the mouse / keyboard column in the Desktop condition.</summary>
     public const string DesktopColumn = "Mouse / keyboard";
 
-    public static readonly Row[] Rows =
+    /// <summary>Set by DataDashboard: the live stream's row is listed only when the stream is switched on.</summary>
+    public static bool ShowLiveStream;
+
+    private const string LiveStreamRow = "Live stream (replay feed, on the map)";
+    private const string StreamGraphRow = "Stream graph (empty, then built from the feed)";
+
+    public static Row[] Rows => ShowLiveStream ? AllRows : System.Array.FindAll(AllRows, row => row.action != LiveStreamRow && row.action != StreamGraphRow);
+
+    private static readonly Row[] AllRows =
     {
         Section("Graph"),
         R("Select airport / route", "point + trigger", "point + pinch", "click"),
@@ -40,6 +48,8 @@ public static class ControlsHelp
         R("Map / 3D view", "B (or dashboard: Map view)", "dashboard: Map view", "M"),
         R("Map: flat / dome", "Dome button (on the map)", "same", "G"),
         R("Live flights", "dashboard: Live flights", "same", "P, [ / ] speed"),
+        R(LiveStreamRow, "dashboard: Controls", "same", "L"),
+        R(StreamGraphRow, "dashboard: Controls", "same", "J"),
         R("Go to graph centre", "R3 (right stick click)", "Controls page button", "H"),
         R("Start screen (Home)", "Home on left wrist (turn it to you)", "same", "Home (lower left) or Home key"),
         Section("Panels"),

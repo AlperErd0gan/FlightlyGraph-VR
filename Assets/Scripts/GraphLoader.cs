@@ -145,6 +145,9 @@ public class GraphLoader : MonoBehaviour
     private readonly HashSet<GraphEdge> suppressedEdges = new HashSet<GraphEdge>();
     private int builtSegments;
     private bool edgesDirty;
+    // Stream build (StreamGraph): while not null, only these airports and routes are drawn.
+    private HashSet<GraphEdge> streamEdges;
+    private HashSet<GraphNode> streamNodes;
 
     public IReadOnlyDictionary<string, GraphNode> Nodes => nodeInstances;
     public IReadOnlyList<GraphEdge> Edges => edgeInstances;
@@ -665,6 +668,49 @@ public class GraphLoader : MonoBehaviour
         ApplyEdgeFilter();
     }
 
+    /// <summary>
+    /// On: every airport and route disappears until StreamReveal brings it back. Off: all as before.
+    /// A mask on top of filter, month, selection and suppression: it changes none of them.
+    /// </summary>
+    public void SetStreamMask(bool on)
+    {
+        streamEdges = on ? new HashSet<GraphEdge>() : null;
+        streamNodes = on ? new HashSet<GraphNode>() : null;
+        foreach (GraphNode node in nodeInstances.Values) SetNodeDrawn(node, !on);
+        edgesDirty = true;
+    }
+
+    /// <summary>Shows one route and its two airports while the mask is on; false if the graph has no such route.</summary>
+    public bool StreamReveal(string from, string to)
+    {
+        if (streamEdges == null || from == null || to == null) return false;
+        foreach (GraphEdge e in EdgesOf(from))
+        {
+            if (!(e.sourceId == from && e.targetId == to) && !(e.sourceId == to && e.targetId == from)) continue;
+            if (streamEdges.Add(e)) edgesDirty = true;
+            foreach (string id in new[] { from, to })
+            {
+                GraphNode node = nodeInstances[id];
+                if (streamNodes.Add(node)) SetNodeDrawn(node, true);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>True while the stream mask keeps this route out of sight (it is not pickable then).</summary>
+    public bool StreamHidden(GraphEdge edge) => streamEdges != null && !streamEdges.Contains(edge);
+
+    public int StreamNodeCount => streamNodes != null ? streamNodes.Count : 0;
+    public int StreamEdgeCount => streamEdges != null ? streamEdges.Count : 0;
+
+    // Renderer and collider only: CityClusters switches the GameObject itself.
+    private static void SetNodeDrawn(GraphNode node, bool drawn)
+    {
+        if (node.TryGetComponent(out Renderer renderer)) renderer.enabled = drawn;
+        if (node.TryGetComponent(out Collider collider)) collider.enabled = drawn;
+    }
+
     /// <summary>Traffic that sets an airport's size in the current view (month, segment), on the all-months scale.</summary>
     public float ShownValue(GraphNode node)
     {
@@ -776,8 +822,11 @@ public class GraphLoader : MonoBehaviour
         float widthScale = Layout != null ? Layout.EdgeWidthScale : 1f;
         foreach (GraphEdge e in edgeInstances)
         {
-            Color32 color = e.visible ? (Color32)e.displayColor : hidden;
-            float width = e.visible ? e.displayWidth * widthScale : 0f;
+            // Stream mask: a streamed route shows even when it is not in the resting set.
+            bool drawn = streamEdges == null ? e.visible
+                : streamEdges.Contains(e) && !suppressedEdges.Contains(e) && PassesFilter(e);
+            Color32 color = drawn ? (Color32)e.displayColor : hidden;
+            float width = drawn ? e.displayWidth * widthScale : 0f;
             int start = e.index * verticesPerEdge;
             for (int v = start; v < start + verticesPerEdge; v++)
             {

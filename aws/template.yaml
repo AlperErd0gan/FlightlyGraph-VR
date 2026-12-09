@@ -1,0 +1,127 @@
+# On-demand replay: build Lambda (raw files in S3 -> flights file) and feed Lambda (function URL).
+# deploy.sh uploads the code zips (aws/package.py) before deploying this.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: FlightlyVR on-demand flight replay (TASKS B41)
+
+Parameters:
+  BucketName:
+    Type: String
+  FeedToken:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+  BuildCode:
+    Type: String
+  FeedCode:
+    Type: String
+  Month:
+    Type: String
+    AllowedPattern: '[0-9]{4}-[0-9]{2}'
+  Speed:
+    Type: Number
+    MinValue: 0.1
+    Default: 1
+
+Resources:
+  BuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: 'sts:AssumeRole'}]
+      ManagedPolicyArns: ['arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole']
+      Policies:
+        - PolicyName: raw-to-built
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: 's3:GetObject', Resource: !Sub 'arn:aws:s3:::${BucketName}/raw/*'}
+              - {Effect: Allow, Action: 's3:PutObject', Resource: !Sub 'arn:aws:s3:::${BucketName}/built/*'}
+              - Effect: Allow    # so a missing points file is "not found" (404), not "access denied" (403)
+                Action: 's3:ListBucket'
+                Resource: !Sub 'arn:aws:s3:::${BucketName}'
+                Condition: {StringLike: {'s3:prefix': 'raw/*'}}
+
+  FeedRole:     # reads the built file only: the raw files are never served
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: 'sts:AssumeRole'}]
+      ManagedPolicyArns: ['arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole']
+      Policies:
+        - PolicyName: read-built
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: 's3:GetObject', Resource: !Sub 'arn:aws:s3:::${BucketName}/built/*'}
+              - Effect: Allow    # so a missing file is "not found", not "access denied"
+                Action: 's3:ListBucket'
+                Resource: !Sub 'arn:aws:s3:::${BucketName}'
+                Condition: {StringLike: {'s3:prefix': 'built/*'}}
+              - {Effect: Allow, Action: 's3:PutObject', Resource: !Sub 'arn:aws:s3:::${BucketName}/built/*'}   # build claims
+              - {Effect: Allow, Action: 'lambda:InvokeFunction', Resource: !GetAtt Build.Arn}   # on-demand days
+
+  Build:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: lambda_build.handler
+      Role: !GetAtt BuildRole.Arn
+      Code: {S3Bucket: !Ref BucketName, S3Key: !Ref BuildCode}
+      Timeout: 600
+      MemorySize: 2048
+      EphemeralStorage: {Size: 1024}
+      Environment: {Variables: {BUCKET: !Ref BucketName, MONTH: !Ref Month}}
+
+  BuildNoRetry:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties: {FunctionName: !Ref Build, Qualifier: $LATEST, MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 300}
+
+  Feed:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: lambda_feed.handler
+      Role: !GetAtt FeedRole.Arn
+      Code: {S3Bucket: !Ref BucketName, S3Key: !Ref FeedCode}
+      Timeout: 10
+      MemorySize: 1024      # a cold start has to stay under Unity's 3 s timeout
+      Environment: {Variables: {BUCKET: !Ref BucketName, TOKEN: !Ref FeedToken, SPEED: !Ref Speed, BUILD_FUNCTION: !Ref Build}}
+
+  BuildLog:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: !Sub '/aws/lambda/${Build}', RetentionInDays: 1}
+
+  FeedLog:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: !Sub '/aws/lambda/${Feed}', RetentionInDays: 1}
+
+  # The URL is reachable from the internet; the function refuses requests without the token.
+  FeedUrl:
+    Type: AWS::Lambda::Url
+    Properties: {TargetFunctionArn: !GetAtt Feed.Arn, AuthType: NONE}
+
+  FeedUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt Feed.Arn
+      Action: lambda:InvokeFunctionUrl
+      Principal: '*'
+      FunctionUrlAuthType: NONE
+
+  FeedInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt Feed.Arn
+      Action: lambda:InvokeFunction
+      Principal: '*'
+      InvokedViaFunctionUrl: true
+
+Outputs:
+  BuildFunction:
+    Value: !Ref Build
+  FeedAddress:
+    Value: !GetAtt FeedUrl.FunctionUrl
