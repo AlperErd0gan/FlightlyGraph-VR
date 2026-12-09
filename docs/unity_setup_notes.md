@@ -385,3 +385,17 @@ of the loaded graph can appear; load the `*_ectrl` files for the recorded or clo
 
 The local `feedUrl` is `127.0.0.1`, so a standalone Quest APK cannot reach it. Licensed data is
 only served to the same computer. Not tested in the headset.
+
+## Windows snapshot of 2026-12-09 (B47)
+
+- **Whisper (optional)**: `WhisperInput.cs` needs the package `com.whisper.unity` (git URL
+  `https://github.com/Macoron/whisper.unity.git?path=/Packages/com.whisper.unity#1.4.0`, MIT) in the project's
+  `Packages/manifest.json`, or the project does not compile. The model `ggml-tiny.en.bin` (74 MB) goes in
+  `Assets/StreamingAssets/Whisper/`; it is not in git (download it from the whisper.cpp model repository).
+  `VoiceAssistant.useWhisper` is off by default: then Wit / Gemini behave as before.
+- **ExpoHall runtime scripts** (`HallBoard`, `HallSound`, `HallDecor`) add themselves when the scene has an object called
+  `ExpoHall`; they do nothing in other scenes. The hall model, its editor scripts (`Assets/Editor/ExpoHall*`) and the
+  screenshots stay out of this repo.
+- **Night look** (`NightLook`) adds itself with the `GraphLoader`; only the Controls button switches it on.
+- **Replay controls** need a feed that answers `?days`, `?day=`, `?t=` and `?track=` (see `aws/README.md`); with an older
+  feed the day buttons stay hidden and the stream plays as before.

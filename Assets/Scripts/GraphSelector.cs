@@ -23,6 +23,13 @@ public class GraphSelector : MonoBehaviour
     [Range(0f, 1f)] public float dimmedEdgeAlpha = 0.03f;
     [Range(0f, 1f)] public float dimmedNodeBrightness = 0.35f;
     public float highlightedEdgeWidthMultiplier = 2.5f;
+    [Tooltip("Width of a selected airport's connections, in edge widths (a selected route or edge keeps highlightedEdgeWidthMultiplier).")]
+    public float airportEdgeWidthMultiplier = 1.2f;
+    [Tooltip("Opacity of a selected airport's connections.")]
+    [Range(0f, 1f)] public float airportEdgeOpacity = 0.2f;
+
+    public Color AirportEdgeColor { get { Color c = edgeHighlightColor; c.a *= airportEdgeOpacity; return c; } }
+    public float AirportEdgeWidth => graph.edgeWidth * airportEdgeWidthMultiplier;
 
     [Header("Picking")]
     public float maxRayDistance = 500f;
@@ -290,7 +297,7 @@ public class GraphSelector : MonoBehaviour
 
         foreach (GraphEdge e in graph.Edges)
         {
-            SetEdgeVisual(e, incident.Contains(e));
+            SetEdgeVisual(e, incident.Contains(e), true);
         }
         foreach (GraphNode n in graph.Nodes.Values)
         {
@@ -407,11 +414,13 @@ public class GraphSelector : MonoBehaviour
         SelectionCleared?.Invoke();
     }
 
-    private void SetEdgeVisual(GraphEdge e, bool highlighted)
+    private void SetEdgeVisual(GraphEdge e, bool highlighted, bool airport = false)
     {
-        Color c = highlighted ? edgeHighlightColor : e.baseColor;
+        Color c = highlighted ? (airport ? AirportEdgeColor : edgeHighlightColor) : e.baseColor;
         if (!highlighted) c.a = dimmedEdgeAlpha;
-        float w = highlighted ? graph.edgeWidth * highlightedEdgeWidthMultiplier : graph.edgeWidth;
+        float w = !highlighted ? graph.edgeWidth
+            : airport ? AirportEdgeWidth
+            : graph.edgeWidth * highlightedEdgeWidthMultiplier;
         graph.SetEdgeDisplay(e, c, w);
     }
 

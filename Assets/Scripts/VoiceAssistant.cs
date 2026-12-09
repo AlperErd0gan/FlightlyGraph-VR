@@ -65,11 +65,15 @@ public class VoiceAssistant : MonoBehaviour
     public float awakeSeconds = 6f;
     [Tooltip("Answer short commands aloud through the narrator (selections are described by the narrator anyway).")]
     public bool speakReplies = true;
-    [Tooltip("Turn towards the airport / route that a command shows.")]
+    [Tooltip("Turn a little towards the airport / route that a command shows, when it is out of view (ViewTurn).")]
     public bool turnToResult = true;
     [Tooltip("Optional second TTS Speaker (its object or the component) for the \"Jarvis, I'm home\" easter egg, e.g. a calm British male " +
              "voice preset. Empty = the narrator's voice.")]
     public Component jarvisSpeaker;
+
+    [Tooltip("On: push to talk is turned into text on this device with Whisper (WhisperInput), on the PC and on the headset. " +
+             "Off (default): Wit, or Gemini when it is connected, as before.")]
+    public bool useWhisper = false;
 
     [Header("Caption")]
     public float captionDistance = 1.2f;
@@ -95,6 +99,11 @@ public class VoiceAssistant : MonoBehaviour
     public bool Suspended { get; set; }
 
     private bool muteReplies;
+
+    private WhisperInput whisper;
+
+    /// <summary>Push to talk goes to Whisper; GeminiLiveAssistant then leaves the key alone.</summary>
+    public bool DictationMode => useWhisper && whisper != null && !whisper.Failed && mode == ListenMode.PushToTalk;
 
     // Voice SDK by reflection.
     private MethodInfo activateMethod;
@@ -132,6 +141,11 @@ public class VoiceAssistant : MonoBehaviour
         talkAction = new InputAction("Voice Push To Talk", InputActionType.Button);
         if (!string.IsNullOrEmpty(pushToTalkBinding)) talkAction.AddBinding(pushToTalkBinding);
         if (!string.IsNullOrEmpty(pushToTalkKey)) talkAction.AddBinding(pushToTalkKey);
+        if (useWhisper)
+        {
+            whisper = gameObject.AddComponent<WhisperInput>();
+            whisper.Heard += OnHeard;
+        }
     }
 
     private void OnEnable()
@@ -168,6 +182,7 @@ public class VoiceAssistant : MonoBehaviour
     {
         testAction.Dispose();
         talkAction.Dispose();
+        if (whisper != null) whisper.Heard -= OnHeard;
         if (captionCanvas != null) Destroy(captionCanvas.gameObject);
     }
 
@@ -200,6 +215,11 @@ public class VoiceAssistant : MonoBehaviour
     /// <summary>Push to talk pressed: the microphone sends to Wit until the button is released.</summary>
     private void StartTalking()
     {
+        if (DictationMode)
+        {
+            StartDictation();
+            return;
+        }
         if (!voiceReady)
         {
             Show("Voice input unavailable: no AppVoiceExperience in the scene.", 4f);
@@ -216,8 +236,48 @@ public class VoiceAssistant : MonoBehaviour
     {
         holding = false;
         acceptUntil = Time.time + resultTimeout;
+        if (StopDictation()) return;
         InvokeVoice("Deactivate"); // stop recording; Wit answers with the full text
         Show("<color=#9AA6BA>...</color>", resultTimeout);
+    }
+
+    // ---- Whisper (on the device) ----------------------------------------------------
+
+    private void StartDictation()
+    {
+        string problem = whisper.BeginPress();
+        if (problem != null)
+        {
+            Show(problem, 5f);
+            return;
+        }
+        holding = true;
+        if (narrator != null) narrator.Stop(); // do not record the narration
+        Show(StudyCondition.Text("Listening... release <b>Y</b> when done.", "Listening... release <b>N</b> when done."), 30f);
+        PlaySound(UISounds.Open);
+    }
+
+    // True when the release belongs to Whisper: the words arrive a moment later.
+    private bool StopDictation()
+    {
+        if (!DictationMode || !whisper.Recording) return false; // holding is already false here
+        Show("<color=#9AA6BA>...</color>", resultTimeout);
+        whisper.EndPress();
+        return true;
+    }
+
+    private void OnHeard(string text, string problem)
+    {
+        holding = false;
+        if (text == null)
+        {
+            acceptUntil = 0f;
+            Show(problem, 6f);
+            PlaySound(UISounds.Close);
+            return;
+        }
+        acceptUntil = Time.time + 1f; // however long the recogniser took
+        HandleUtterance(text);
     }
 
     // ---- Voice SDK ---------------------------------------------------------------
@@ -501,6 +561,11 @@ public class VoiceAssistant : MonoBehaviour
                 reply = "Next step.";
                 return true;
             }
+        }
+        if (StartPanel.BeforeStart)
+        {
+            reply = "Press Start exploring first.";
+            return false;
         }
         if (GuidedTour.InputLocked)
         {
@@ -1168,14 +1233,7 @@ public class VoiceAssistant : MonoBehaviour
 
     private void TurnToward(Vector3 point)
     {
-        if (!turnToResult) return;
-        XROrigin origin = FindFirstObjectByType<XROrigin>();
-        Camera cam = Camera.main;
-        if (origin == null || cam == null) return;
-        Vector3 forward = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up);
-        Vector3 toPoint = Vector3.ProjectOnPlane(point - cam.transform.position, Vector3.up);
-        if (forward.sqrMagnitude < 1e-6f || toPoint.sqrMagnitude < 1e-6f) return;
-        origin.RotateAroundCameraUsingOriginUp(Vector3.SignedAngle(forward, toPoint, Vector3.up));
+        if (turnToResult) ViewTurn.Toward(point);
     }
 
     private static string Escape(string text) => (text ?? "").Replace("<", "‹").Replace(">", "›");

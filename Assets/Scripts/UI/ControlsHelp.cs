@@ -26,8 +26,10 @@ public static class ControlsHelp
 
     private const string LiveStreamRow = "Live stream (replay feed, on the map)";
     private const string StreamGraphRow = "Stream graph (empty, then built from the feed)";
+    private const string ReplayRow = "Live stream: day / time (replay)";
 
-    public static Row[] Rows => ShowLiveStream ? AllRows : System.Array.FindAll(AllRows, row => row.action != LiveStreamRow && row.action != StreamGraphRow);
+    public static Row[] Rows => ShowLiveStream ? AllRows
+        : System.Array.FindAll(AllRows, row => row.action != LiveStreamRow && row.action != StreamGraphRow && row.action != ReplayRow);
 
     private static readonly Row[] AllRows =
     {
@@ -48,17 +50,21 @@ public static class ControlsHelp
         R("Map / 3D view", "B (or dashboard: Map view)", "dashboard: Map view", "M"),
         R("Map: flat / dome", "Dome button (on the map)", "same", "G"),
         R("Live flights", "dashboard: Live flights", "same", "P, [ / ] speed"),
-        R(LiveStreamRow, "dashboard: Controls", "same", "L"),
-        R(StreamGraphRow, "dashboard: Controls", "same", "J"),
+        R(LiveStreamRow, "dashboard: Live stream", "same", "L"),
+        R(StreamGraphRow, "dashboard: Live stream", "same", "J"),
+        R(ReplayRow, "dashboard: Live stream", "same", "dashboard: Live stream"),
+        R("Night look (colours, glow, trails)", "dashboard: Controls", "same", "click: Controls button"),
+        R("Hall sound: louder / quieter / off", "dashboard: Controls", "same", "click: Controls buttons"),
         R("Go to graph centre", "R3 (right stick click)", "Controls page button", "H"),
         R("Start screen (Home)", "Home on left wrist (turn it to you)", "same", "Home (lower left) or Home key"),
         Section("Panels"),
         R("Press a button / row", "point + trigger", "point + pinch / poke", "click"),
+        R("Move the dashboard", "hold trigger on an empty spot, move", "pinch an empty spot, move", "drag an empty spot"),
         R("Change the month", "drag slider, Prev / Next", "same", "drag / click"),
         R("Open / close a city", "trigger on city / its label", "pinch on it", "click"),
         R("Close the info card", "X on the card", "same", "X / Esc"),
         R("Graph search (BFS / DFS / by time)", "bar under an airport's card", "same", "click"),
-        R("Aircraft details (live flights)", "point + trigger on it", "point + pinch", "click"),
+        R("Aircraft details (flights, stream)", "point + trigger on it", "point + pinch", "click"),
         R("Real connection (live flights)", "route to a 2nd airport", "same", "Shift + click"),
         R("Reduce motion (comfort)", "Controls page button", "same", "click"),
     };

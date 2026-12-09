@@ -21,7 +21,7 @@ public class DesktopLook : MonoBehaviour
     [Tooltip("Degrees per second with the arrow keys.")]
     public float keyTurnSpeed = 80f;
     [Tooltip("Walking speed (m/s) with W A S D / Q E; Shift multiplies it.")]
-    public float moveSpeed = 1.4f;
+    public float moveSpeed = 3f;
     public float fastMultiplier = 3f;
     [Tooltip("Metres per scroll-wheel notch.")]
     public float scrollStep = 0.25f;

@@ -41,6 +41,8 @@ public class XRGraphInput : MonoBehaviour
     [Header("Edges")]
     [Tooltip("Max angle (degrees, seen from the hand) between the ray and an edge for it to count as hit.")]
     public float edgePickAngle = 1.5f;
+    [Tooltip("With hand tracking the ray shakes more than with a controller: edgePickAngle is this many times larger for hands.")]
+    public float handEdgePickScale = 1.6f;
     [Tooltip("A tap on empty space (no node, no edge) clears the selection.")]
     public bool clearOnEmptySelect = true;
 
@@ -55,6 +57,9 @@ public class XRGraphInput : MonoBehaviour
 
     private NearFarInteractor[] interactors = new NearFarInteractor[0];
     private readonly Dictionary<IXRSelectInteractor, PendingHold> holds = new Dictionary<IXRSelectInteractor, PendingHold>();
+
+    /// <summary>An airport is being held right now.</summary>
+    public bool Holding => holds.Count > 0;
     // Press time of selects that started on empty space, per interactor.
     private readonly Dictionary<NearFarInteractor, float> emptyPresses = new Dictionary<NearFarInteractor, float>();
     private bool wired;
@@ -112,6 +117,8 @@ public class XRGraphInput : MonoBehaviour
                 if (from != null && from != hold.node && connectionFinder.ShowConnection(from, hold.node))
                 {
                     ControllerHaptics.Pulse(pair.Key as Component, ControllerHaptics.FoundAmplitude, ControllerHaptics.FoundSeconds);
+                    // Hands have no haptics: the found connection is also heard.
+                    UISounds.Play(UISounds.Open, hold.node.transform.position);
                 }
             }
         }
@@ -144,7 +151,7 @@ public class XRGraphInput : MonoBehaviour
                 ControllerHaptics.Pulse(interactor, ControllerHaptics.TapAmplitude, ControllerHaptics.TapSeconds);
                 continue;
             }
-            GraphEdge edge = selector.PickEdgeAlongRay(ray, edgePickAngle);
+            GraphEdge edge = selector.PickEdgeAlongRay(ray, IsHand(interactor) ? edgePickAngle * handEdgePickScale : edgePickAngle);
             if (edge != null)
             {
                 selector.SelectEdge(edge);
@@ -156,6 +163,17 @@ public class XRGraphInput : MonoBehaviour
                 selector.ClearSelection();
             }
         }
+    }
+
+    // The interactor of a tracked hand (the rig's hand interactors sit under a "Hand" object, the controllers' under "Controller").
+    private static bool IsHand(Component interactor)
+    {
+        for (Transform t = interactor != null ? interactor.transform : null; t != null; t = t.parent)
+        {
+            if (t.name.Contains("Controller")) return false;
+            if (t.name.Contains("Hand")) return true;
+        }
+        return false;
     }
 
     private void WireNodes()

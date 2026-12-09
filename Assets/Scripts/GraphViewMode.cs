@@ -35,6 +35,14 @@ public class GraphViewMode : MonoBehaviour
     [Range(0f, 1f)] public float palmUpThreshold = 0.7f;
     [Tooltip("Thumb tip to index tip distance (m) that counts as a pinch.")]
     public float pinchDistance = 0.02f;
+    [Tooltip("Once pinching, the fingers may open this far (m) before the pinch ends: a pinch at the edge of pinchDistance does not flicker.")]
+    public float pinchReleaseDistance = 0.035f;
+    [Tooltip("Once the gesture has started, the palm may turn this far from up before it ends (dot(palm direction, up)); below palmUpThreshold.")]
+    [Range(0f, 1f)] public float palmUpKeepThreshold = 0.5f;
+    [Tooltip("The pinch with the palm up must be held this long (s) to count: a pinch on the way to something else does not switch the view.")]
+    public float gestureConfirmSeconds = 0.12f;
+    [Tooltip("After the gesture switched the view, it cannot switch again for this long (s).")]
+    public float gestureCooldownSeconds = 0.8f;
 
     [Header("Notice")]
     public float noticeSeconds = 1.5f;
@@ -46,6 +54,9 @@ public class GraphViewMode : MonoBehaviour
     private InputAction toggleAction;
     private XRHandSubsystem hands;
     private bool wasPinching;
+    private bool gestureFired;       // this pinch has already switched the view
+    private float pinchStartedAt;
+    private float nextGestureAllowed;
     private bool applied;
     private TextMeshPro notice;
     private float noticeUntil;
@@ -134,12 +145,32 @@ public class GraphViewMode : MonoBehaviour
             hand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out Pose index))
         {
             // XR Hands' palm direction is the palm joint's -Y (as in its gesture utilities).
-            bool palmUp = Vector3.Dot(palm.rotation * Vector3.down, Vector3.up) >= palmUpThreshold;
-            pinching = palmUp && Vector3.Distance(thumb.position, index.position) <= pinchDistance;
+            float up = Vector3.Dot(palm.rotation * Vector3.down, Vector3.up);
+            float gap = Vector3.Distance(thumb.position, index.position);
+            // Easy to keep, harder to start: a pinch right at the limit does not flicker on and off.
+            pinching = wasPinching
+                ? up >= palmUpKeepThreshold && gap <= pinchReleaseDistance
+                : up >= palmUpThreshold && gap <= pinchDistance;
         }
-        bool started = pinching && !wasPinching;
-        wasPinching = pinching;
-        return started;
+        if (!pinching)
+        {
+            wasPinching = false;
+            gestureFired = false;
+            return false;
+        }
+        if (!wasPinching)
+        {
+            wasPinching = true;
+            pinchStartedAt = Time.unscaledTime;
+        }
+        // Held long enough, once per pinch, and not right after the last switch.
+        if (gestureFired || Time.unscaledTime - pinchStartedAt < gestureConfirmSeconds) return false;
+        if (Time.unscaledTime < nextGestureAllowed) return false;
+        gestureFired = true;
+        nextGestureAllowed = Time.unscaledTime + gestureCooldownSeconds;
+        Camera cam = Camera.main;
+        if (cam != null) UISounds.Play(UISounds.Open, cam.transform.position + cam.transform.forward * 0.4f); // the gesture was recognised
+        return true;
     }
 
     private void ShowNotice(string text)

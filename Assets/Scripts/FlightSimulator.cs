@@ -275,6 +275,7 @@ public class FlightSimulator : MonoBehaviour
 
     private void OnDestroy()
     {
+        trails.Destroy();
         // Runtime-created assets are not scene objects: destroy them or they leak every Play.
         foreach (Material m in phaseMaterials) if (m != null) Destroy(m);
         if (selectedMaterial != null) Destroy(selectedMaterial);
@@ -375,6 +376,7 @@ public class FlightSimulator : MonoBehaviour
             }
         }
         if (selectedDrawn > 0) Graphics.RenderMeshInstanced(selectedParams, mesh, 0, selectedMatrix, selectedDrawn);
+        if (NightLook.On) trails.Draw(gameObject.layer);
         UpdatePathLines();
     }
 
@@ -789,8 +791,11 @@ public class FlightSimulator : MonoBehaviour
         foreach (SimFlight f in flights) f.cursor = 0;
     }
 
+    private readonly AircraftTrails trails = new AircraftTrails(); // Night look
+
     private void UpdateInstances()
     {
+        trails.Clear();
         activeCount = 0;
         airborneCount = 0;
         selectedDrawn = 0;
@@ -817,6 +822,13 @@ public class FlightSimulator : MonoBehaviour
             drawnFlights[activeCount] = f;
             drawnPositions[activeCount] = position;
             activeCount++;
+            if (NightLook.On)
+            {
+                Vector3 nose = rotation * Vector3.forward;
+                // The aircraft's own colour: with colorByPhase it says climbing / cruising / descending.
+                trails.Add(position - nose * (scale.x * 0.35f), nose, scale.x * 2.5f, scale.x * 0.22f,
+                           colorByPhase ? PhaseColor(phase) : aircraftColor);
+            }
             if ((f == selected || (itinerary.Count > 0 && itinerary.Contains(f))) && selectedDrawn < selectedMatrix.Length)
             {
                 selectedMatrix[selectedDrawn++] = Matrix4x4.TRS(position, rotation, scale * selectedScale);
