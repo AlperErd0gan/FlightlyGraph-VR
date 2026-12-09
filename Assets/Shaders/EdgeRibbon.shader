@@ -22,6 +22,7 @@ Shader "FlightlyVR/EdgeRibbon"
         // Route flow (B14): set by GraphLoader.ApplyRouteFlow.
         _FlowAmount ("Flow amount (0 = off)", Float) = 0
         _FlowMinWidth ("Flow only on ribbons wider than (m)", Float) = 0
+        _FlowFrom ("Flow only from this route strength", Float) = 0
         _FlowSpacing ("Flow spacing busiest / quietest (m)", Vector) = (0.14, 0.5, 0, 0)
         _FlowSpeed ("Flow speed quietest / busiest (m/s)", Vector) = (0.18, 0.55, 0, 0)
         [HDR] _FlowColor ("Flow colour", Color) = (1, 0.97, 0.85, 1)
@@ -58,6 +59,7 @@ Shader "FlightlyVR/EdgeRibbon"
                 half4 _Tint;
                 float _FlowAmount;
                 float _FlowMinWidth;
+                float _FlowFrom;
                 float4 _FlowSpacing;
                 float4 _FlowSpeed;
                 half4 _FlowColor;
@@ -118,7 +120,7 @@ Shader "FlightlyVR/EdgeRibbon"
                     // term first, so the phase stays precise after hours of run time.
                     float t = _TimeParameters.x;
                     float flow = 0.0;
-                    if (i.flow.y > 0.001)
+                    if (i.flow.y > max(_FlowFrom, 0.001))
                     {
                         float q = i.flow.y;
                         float spacing = lerp(_FlowSpacing.y, _FlowSpacing.x, q);
@@ -126,7 +128,7 @@ Shader "FlightlyVR/EdgeRibbon"
                         float phase = frac(frac(i.flow.x / spacing) - frac(t * speed / spacing));
                         flow = max(flow, pow(phase, _FlowSharpness) * lerp(0.5, 1.0, q));
                     }
-                    if (i.flow.z > 0.001)
+                    if (i.flow.z > max(_FlowFrom, 0.001))
                     {
                         float q = i.flow.z;
                         float spacing = lerp(_FlowSpacing.y, _FlowSpacing.x, q);

@@ -484,6 +484,44 @@ public class GraphInfoPanel : MonoBehaviour
     }
 
     /// <summary>
+    /// Card of a selected live stream aircraft (LiveFlights): route, flight level and heading, i.e. only what the
+    /// feed sends; rebuilt twice a second so that it follows the reports.
+    /// </summary>
+    public void ShowLiveFlight(LiveFlights live, string id)
+    {
+        Present("stream:" + id, w => BuildLiveFlight(live, id, w),
+                () => live.TryGetPosition(id, out Vector3 position) ? position : canvas.transform.position, true);
+        refreshEvery = 0.5f;
+        nextRefresh = Time.unscaledTime + refreshEvery;
+    }
+
+    private void BuildLiveFlight(LiveFlights live, string id, float w)
+    {
+        if (!live.TryGetReport(id, out string origin, out string destination, out float flightLevel, out float heading))
+        {
+            Header("LIVE STREAM", "No longer reported", null, w);
+            return;
+        }
+        graph.Nodes.TryGetValue(origin ?? "", out GraphNode a);
+        graph.Nodes.TryGetValue(destination ?? "", out GraphNode b);
+        Header("LIVE STREAM", (a != null ? a.ShortCode : origin ?? "unknown") + "  >  " + (b != null ? b.ShortCode : destination ?? "unknown"),
+               a != null && b != null ? Trim(City(a), 22) + "  -  " + Trim(City(b), 22) : null, w);
+        Tiles(new List<(string, string, Color)>
+        {
+            ("FL" + Mathf.RoundToInt(flightLevel).ToString("000", Inv), "flight level", UIKit.TextColor),
+            (Mathf.RoundToInt(Mathf.Repeat(heading, 360f)).ToString("000", Inv) + "°", "heading", UIKit.TextColor),
+        }, w);
+        Lines(new List<string>
+        {
+            "From <b>" + (a != null ? ShortName(a) : origin == null ? "not given" : origin + " (not on this graph)") + "</b>",
+            "To <b>" + (b != null ? ShortName(b) : destination == null ? "not given" : destination + " (not on this graph)") + "</b>",
+        }, w);
+        string path = live.Path == LiveFlights.PathState.Known ? "Solid line: flown since take-off."
+            : live.Path == LiveFlights.PathState.Loading ? "Loading the flown path..." : "No flown path available.";
+        Hint(path + (b != null ? " Faint: straight on to the destination." : ""), w);
+    }
+
+    /// <summary>
     /// Card of a real connection (ConnectionFinder, TASKS B7): the shown option's flights with
     /// times and changes, where it stands now, Earlier / Later / Watch and "Same airline only".
     /// </summary>

@@ -202,6 +202,9 @@ All buttons: point + trigger (or pinch / poke with hands), click in the Editor.
 | Find airport: By name / country / traffic, letters, Prev / Next | sort, jump, page; a row selects the airport and turns you to it |
 | Filters: segment, country, minimum flights, **Reset filters** | show part of the network |
 | Controls: **Go to graph centre** | teleport to the graph's centre, facing its front (biggest hub); `matchEyeHeight` also sets your eyes to its height (seated) |
+| Controls: **Night look** | night map, traffic-coloured routes, airport halos and aircraft tails; off at every start, no key (study safety) |
+| Controls: **Hall sound** louder / quieter / off | only in the ExpoHall scene (`HallSound`, 10 % at every start) |
+| Any panel: hold an empty spot (trigger / pinch / left mouse) and move | move the dashboard (`PanelDragHandle`); it keeps its distance and faces you |
 | Controls: **Buttons** / **Voice** | the button table, or what to say to the voice assistant |
 | Controls: **Reduce motion** | comfort switch, remembered between sessions: the map / dome switches jump while the routes are faded out instead of flying the airports, the intro shows the graph without unfolding, the route animation skips its travelling light, city groups open at once, panels fade without growing (`Comfort`) |
 
@@ -331,15 +334,24 @@ Enabled by default (**Live Stream** on `DataDashboard`, or a build started with
 `-stream`); nothing is shown until the dashboard button or L. Unticked: no button, L does nothing. A simulated live feed (TASKS B41): start `python scripts/stream_replay.py
 --synthetic 1500 --serve 8765` (or without `--synthetic` for the recorded day) on
 the same PC, open the map view and press **L**. Cyan aircraft move from their
-previous report to the latest one (one report behind). Map and dome only; no
-aircraft cards yet. With `live_feed.txt` present the cloud feed is used instead
+previous report to the latest one (one report behind). Map and dome only. With `live_feed.txt` present the cloud feed is used instead
 (`aws/README.md`). It closes the Live flights panel, and opening that panel or
 the tour switches the stream off.
 
 | Action | Controller / hands | Keyboard |
 |---|---|---|
-| Live stream on / off | dashboard → Controls → **Live stream** (opens the map) | L |
-| Stream graph on / off | dashboard → Controls → **Stream graph** | J |
+| Live stream on / off | dashboard → **Live stream** page (opens the map) | L |
+| Stream graph on / off | dashboard → **Live stream** page | J |
+| Day / time of the replay | dashboard → **Live stream** page (see below) | click |
+| Aircraft details | point + trigger on it (card, path, airports lit) / point + pinch | click |
+
+**Replay controls** (dashboard → Live stream page, only with a cloud feed that lists its days): a card shows the day and
+the time (UTC) that is replayed and what the replay is doing. **Previous day** / **Next day**, **Pick a day** (year,
+month, then day buttons), the time slider, play / pause, speed (1x, 10x, 60x, 300x), jumps back and forward (1 h,
+10 min) and **Start of day**. **Server clock** (the default) goes back to the feed's own clock. Every jump clears the
+aircraft, the selection and the stream graph first, so nothing glides between unrelated places. Routes are recorded
+only in February 2021; every other day uses great-circle routes with the real times (the card says so).
+Tapping an aircraft shows its card and its path from take-off (asked from the feed once per selection).
 
 **Stream graph** empties the graph and builds it again from the feed: each new flight
 brings in its two airports and its route (`revealsPerSecond`, 25). Switching it off,

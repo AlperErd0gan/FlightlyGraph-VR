@@ -640,6 +640,26 @@ public class GraphLoader : MonoBehaviour
     /// Route flow settings for the edge shader. The dots only show on a route drawn wider than at rest
     /// (the selection's highlight): the shader reads the ribbon width, so no extra mesh upload is needed.
     /// </summary>
+    /// <summary>Light dots only on routes at least this strong (0..1; 0 = all). Set at runtime (NightLook).</summary>
+    public float FlowFrom { get; set; }
+
+    // Another colour scale for the routes (0 = quietest .. 1 = busiest), or null = edgeLowColor .. edgeHighColor.
+    private System.Func<float, Color> edgePalette;
+
+    /// <summary>
+    /// Recolours the routes with another scale, or with null the Inspector's again; the community view keeps its
+    /// colours. The caller refreshes the selection (GraphSelector.RefreshSelection).
+    /// </summary>
+    public void SetEdgePalette(System.Func<float, Color> palette)
+    {
+        edgePalette = palette;
+        foreach (GraphEdge edge in edgeInstances)
+        {
+            edge.baseColor = EdgeColor(edge.weight, nodeInstances[edge.sourceId].community, nodeInstances[edge.targetId].community);
+            SetEdgeDisplay(edge, edge.baseColor, edgeWidth);
+        }
+    }
+
     private void ApplyRouteFlow()
     {
         if (runtimeEdgeMaterial == null) return;
@@ -648,6 +668,7 @@ public class GraphLoader : MonoBehaviour
         float minWidth = routeFlow == RouteFlowMode.HighlightedRoutes ? edgeWidth * widthScale * 1.3f : 0f;
         runtimeEdgeMaterial.SetFloat("_FlowAmount", on ? 1f : 0f);
         runtimeEdgeMaterial.SetFloat("_FlowMinWidth", minWidth);
+        runtimeEdgeMaterial.SetFloat("_FlowFrom", FlowFrom);
         runtimeEdgeMaterial.SetVector("_FlowSpacing", new Vector4(flowSpacing.x, flowSpacing.y, 0f, 0f));
         runtimeEdgeMaterial.SetVector("_FlowSpeed", new Vector4(flowSpeed.x, flowSpeed.y, 0f, 0f));
         runtimeEdgeMaterial.SetColor("_FlowColor", flowColor);
@@ -676,6 +697,7 @@ public class GraphLoader : MonoBehaviour
     {
         streamEdges = on ? new HashSet<GraphEdge>() : null;
         streamNodes = on ? new HashSet<GraphNode>() : null;
+        streamPeek.Clear();
         foreach (GraphNode node in nodeInstances.Values) SetNodeDrawn(node, !on);
         edgesDirty = true;
     }
@@ -700,6 +722,30 @@ public class GraphLoader : MonoBehaviour
 
     /// <summary>True while the stream mask keeps this route out of sight (it is not pickable then).</summary>
     public bool StreamHidden(GraphEdge edge) => streamEdges != null && !streamEdges.Contains(edge);
+
+    // Airports shown only for the moment, although the mask would hide them (SetStreamPeek).
+    private readonly List<GraphNode> streamPeek = new List<GraphNode>();
+
+    /// <summary>
+    /// While the mask is on: also draws these two airports (either may be null) until the next call; (null, null)
+    /// ends it. For a selected aircraft whose airports the stream graph has not revealed. The counts stay as they are.
+    /// </summary>
+    public void SetStreamPeek(GraphNode a, GraphNode b)
+    {
+        foreach (GraphNode node in streamPeek)
+        {
+            if (node != null && streamNodes != null && !streamNodes.Contains(node)) SetNodeDrawn(node, false);
+        }
+        streamPeek.Clear();
+        if (streamNodes == null) return;
+        foreach (GraphNode node in new[] { a, b })
+        {
+            if (node == null || streamNodes.Contains(node)) continue;
+            // Renderer only: not clickable, a click would end the peek and hide the airport it just selected.
+            if (node.TryGetComponent(out Renderer renderer)) renderer.enabled = true;
+            streamPeek.Add(node);
+        }
+    }
 
     public int StreamNodeCount => streamNodes != null ? streamNodes.Count : 0;
     public int StreamEdgeCount => streamEdges != null ? streamEdges.Count : 0;
@@ -1326,7 +1372,8 @@ public class GraphLoader : MonoBehaviour
             color.a = communityEdgeAlpha;
             return color;
         }
-        return Color.Lerp(edgeLowColor, edgeHighColor, GradientPosition(weight, maxEdgeWeight, sortedEdgeWeights));
+        float position = GradientPosition(weight, maxEdgeWeight, sortedEdgeWeights);
+        return edgePalette != null ? edgePalette(position) : Color.Lerp(edgeLowColor, edgeHighColor, position);
     }
 
     /// <summary>

@@ -84,7 +84,9 @@ public class GeminiLiveAssistant : MonoBehaviour
     [Range(0f, 1f)] public float volume = 1f;
 
     /// <summary>Connected and set up: push to talk goes to Gemini.</summary>
-    public bool IsReady => ready && !standby;
+    public bool IsReady => ready && !standby && !Yields;
+    // VoiceAssistant turns push to talk into text with Windows dictation: connected, but no key, microphone or captions.
+    private bool Yields => commands != null && commands.isActiveAndEnabled && commands.DictationMode;
     /// <summary>Connected and set up, also on standby.</summary>
     public bool Connected => ready;
     /// <summary>The start-up is over: connected, or given up (no key, licence, repeated failures).</summary>
@@ -115,7 +117,7 @@ public class GeminiLiveAssistant : MonoBehaviour
 
     private void AnnounceListening()
     {
-        if (announced) return;
+        if (announced || Yields) return;
         announced = true;
         Caption($"{assistantName} is listening: hold <b>{StudyCondition.Text("Y", "N")}</b> and talk.", 5f);
     }
@@ -307,11 +309,11 @@ public class GeminiLiveAssistant : MonoBehaviour
             if (UnityEngine.Android.Permission.HasUserAuthorizedPermission(UnityEngine.Android.Permission.Microphone)) OnMicPermission(true);
         }
 #endif
-        if (commands != null && !standby) commands.Suspended = ready;
+        if (commands != null && !standby) commands.Suspended = ready && !Yields;
         UpdateWitMic();
         // Gemini describes hand-made selections itself only when it may give information; otherwise the Wit narrator keeps
         // reading them (commands Gemini runs are kept silent in RunTool).
-        if (narrator != null && ready && !standby && describeSelections && !commandsOnly && (tour == null || !tour.IsRunning)) narrator.AutoNarration = false;
+        if (narrator != null && IsReady && describeSelections && !commandsOnly && (tour == null || !tour.IsRunning)) narrator.AutoNarration = false;
         if (audioSource != null) audioSource.volume = volume;
 
         if (!disabled && !ready && !connecting && reconnectAt >= 0f && Time.time >= reconnectAt && graph != null && graph.IsLoaded)
@@ -335,7 +337,7 @@ public class GeminiLiveAssistant : MonoBehaviour
 
         if (!ready) return;
         if (!talking) WatchMic();
-        if (standby) return;
+        if (standby || Yields) return;
         if (talkAction.WasPressedThisFrame()) StartTalking();
         if (talking) SendMicAudio(flush: false);
         if (talking && talkAction.WasReleasedThisFrame()) StopTalking();
@@ -402,7 +404,7 @@ public class GeminiLiveAssistant : MonoBehaviour
         });
         setupDeadline = Time.time + 10f;
         Debug.Log($"GeminiLiveAssistant: connecting ({model}, voice {voice})");
-        if (!standby && !announced) Caption("Connecting to Gemini...", 10f);
+        if (!standby && !announced && !Yields) Caption("Connecting to Gemini...", 10f);
     }
 
     private void Disconnect()
@@ -768,7 +770,7 @@ public class GeminiLiveAssistant : MonoBehaviour
 
     private void StartMic()
     {
-        if (!micAllowed) return;
+        if (!micAllowed || Yields) return;
         if (micClip != null || Microphone.devices.Length == 0) return;
         micDevice = PickMicrophone();
         // The device's own rate (the Quest headset microphone only offers 48 kHz); SendMicAudio converts to 16 kHz.
@@ -988,7 +990,7 @@ public class GeminiLiveAssistant : MonoBehaviour
     }
 
     private bool ShouldDescribeSelection() =>
-        ready && describeSelections && !commandsOnly && !talking && Time.time >= suppressSelectionUntil && (tour == null || !tour.IsRunning);
+        ready && !Yields && describeSelections && !commandsOnly && !talking && Time.time >= suppressSelectionUntil && (tour == null || !tour.IsRunning);
 
     private void SendText(string text)
     {

@@ -189,8 +189,8 @@ public class SelectionPulse : MonoBehaviour
 
     private void WriteWave(float t)
     {
-        Color lit = selector.edgeHighlightColor;
-        float fullWidth = graph.edgeWidth * selector.highlightedEdgeWidthMultiplier;
+        Color lit = selector.AirportEdgeColor;
+        float fullWidth = selector.AirportEdgeWidth;
         bool done = true;
         foreach (Leg leg in legs)
         {

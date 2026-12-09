@@ -86,6 +86,7 @@ public class StartPanel : MonoBehaviour
     private Canvas canvas;
     private RectTransform homePage;
     private RectTransform controlsPage;
+    private int controlsTab; // which section of ControlsHelp.Rows the Controls page shows
     private Button startButton;
     private Canvas wrist;
     private NearFarInteractor leftHand;
@@ -143,6 +144,11 @@ public class StartPanel : MonoBehaviour
     private Material holoDiscMaterial;
 
     private bool started;       // the user has left the start panel once
+    /// <summary>True from the start of the app until Start exploring (or the tour) is pressed: nothing else can be done meanwhile (GuidedTour.InputLocked).</summary>
+    public static bool BeforeStart { get; private set; }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetBeforeStart() => BeforeStart = false; // Editor: Play without domain reload
     private bool graphHidden;
     private bool tourPending;
     private Transform nodes;
@@ -166,6 +172,7 @@ public class StartPanel : MonoBehaviour
         Build();
         BuildWrist();
         started = !showOnStart;
+        BeforeStart = !started;
         if (showOnStart) Open();
         if (showOnStart && ambience && intro3D)
         {
@@ -173,7 +180,8 @@ public class StartPanel : MonoBehaviour
             canvas.gameObject.SetActive(false);
             introPlaying = true;
         }
-        else canvas.gameObject.SetActive(false);
+        // Without the intro the menu stays open: hidden, nothing could be pressed and the start lock would never end.
+        else if (!showOnStart) canvas.gameObject.SetActive(false);
         if (showOnStart && geminiAfterStart) HoldGemini();
     }
 
@@ -213,6 +221,7 @@ public class StartPanel : MonoBehaviour
 
     private void OnDestroy()
     {
+        BeforeStart = false;
         homeAction?.Dispose();
         if (introTitle != null) Destroy(introTitle.gameObject);
         if (canvas != null) Destroy(canvas.gameObject);
@@ -440,6 +449,7 @@ public class StartPanel : MonoBehaviour
         if (!started)
         {
             started = true;
+            BeforeStart = false;
             ShowGraph();
             // Gemini wakes up now (it is already connected): only here does it say it is listening.
             ReleaseGemini();
@@ -539,41 +549,52 @@ public class StartPanel : MonoBehaviour
         controlsPage.gameObject.SetActive(false);
     }
 
-    /// <summary>Controller column of ControlsHelp.Rows (the dashboard's Controls page has hands / editor / voice too).</summary>
+    /// <summary>
+    /// Controller column of ControlsHelp.Rows (the dashboard's Controls page has hands / editor / voice too), one
+    /// tab per section: all of them in one list made the text too small.
+    /// </summary>
     private void BuildControls(RectTransform page)
     {
+        for (int i = page.childCount - 1; i >= 0; i--) Destroy(page.GetChild(i).gameObject);
         float w = Size.x - 2f * Pad;
         UIKit.Text(page, "Controls", UIKit.TitleSize, UIKit.TextColor, Pad, 36f, w, 50f);
-        float y = 100f;
-        // Rows (27 high at most) shrink so the table and the voice line end above the Back button.
-        const float sectionGap = 6f;
-        const float voiceLine = 8f + 27f;
-        float backTop = Size.y - Pad - 56f - 10f;
-        int sections = 0;
+
         // Desktop condition (StudyCondition): the mouse / keyboard column, without rows that have none.
         bool desktop = StudyCondition.IsDesktop;
-        int count = 0;
+        var tabs = new List<string>();
+        var sections = new List<List<ControlsHelp.Row>>();
         foreach (ControlsHelp.Row row in ControlsHelp.Rows)
         {
-            if (desktop && !row.OnDesktop) continue;
-            count++;
-            if (row.IsSection) sections++;
-        }
-        float rowHeight = Mathf.Min(27f, (backTop - y - voiceLine - sections * sectionGap) / Mathf.Max(1, count));
-        float fontSize = Mathf.Min(UIKit.SmallSize, rowHeight * 0.68f);
-        foreach (ControlsHelp.Row row in ControlsHelp.Rows)
-        {
-            if (desktop && !row.OnDesktop) continue;
             if (row.IsSection)
             {
-                y += sectionGap;
-                UIKit.Text(page, row.action, fontSize, UIKit.AccentColor, Pad, y, w, rowHeight);
+                tabs.Add(row.action);
+                sections.Add(new List<ControlsHelp.Row>());
             }
-            else
-            {
-                UIKit.Text(page, row.action, fontSize, UIKit.TextColor, Pad, y, w * 0.48f, rowHeight);
-                UIKit.Text(page, desktop ? row.editor : row.controller, fontSize, UIKit.MutedTextColor, Pad + w * 0.5f, y, w * 0.5f, rowHeight);
-            }
+            else if (sections.Count > 0 && (!desktop || row.OnDesktop)) sections[sections.Count - 1].Add(row);
+        }
+        controlsTab = Mathf.Clamp(controlsTab, 0, sections.Count - 1);
+
+        const float gap = 10f;
+        const float tabHeight = 52f;
+        float tabWidth = (w - gap * (tabs.Count - 1)) / tabs.Count;
+        for (int i = 0; i < tabs.Count; i++)
+        {
+            int index = i;
+            UIKit.Button(page, tabs[i], () => { controlsTab = index; BuildControls(page); }, Pad + i * (tabWidth + gap), 96f, tabWidth, tabHeight,
+                         i == controlsTab ? UIKit.ButtonStyle.Primary : UIKit.ButtonStyle.Secondary, UIKit.BodySize);
+        }
+
+        float y = 96f + tabHeight + 16f;
+        // Rows (34 high at most) end above the voice line and the Back button.
+        const float voiceLine = 8f + 27f;
+        float backTop = Size.y - Pad - 56f - 10f;
+        List<ControlsHelp.Row> shown = sections[controlsTab];
+        float rowHeight = Mathf.Min(34f, (backTop - y - voiceLine) / Mathf.Max(1, shown.Count));
+        float fontSize = Mathf.Min(UIKit.SmallSize, rowHeight * 0.68f);
+        foreach (ControlsHelp.Row row in shown)
+        {
+            UIKit.Text(page, row.action, fontSize, UIKit.TextColor, Pad, y, w * 0.48f, rowHeight);
+            UIKit.Text(page, desktop ? row.editor : row.controller, fontSize, UIKit.MutedTextColor, Pad + w * 0.5f, y, w * 0.5f, rowHeight);
             y += rowHeight;
         }
         UIKit.Text(page, StudyCondition.Text("Voice: hold Y, speak, release. Say \"help\" for the list.",
@@ -582,7 +603,6 @@ public class StartPanel : MonoBehaviour
         UIKit.Button(page, "Back", () => ShowPage(false), Pad, Size.y - Pad - 56f, 200f, 56f,
                      UIKit.ButtonStyle.Secondary, UIKit.BodySize, UIIcon.Shape.Previous);
     }
-
     private void ShowPage(bool controls)
     {
         homePage.gameObject.SetActive(!controls);

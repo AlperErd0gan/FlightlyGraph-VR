@@ -77,6 +77,10 @@ without it), Gemini Live API over a raw `ClientWebSocket`.
   `GeoMapView`, route arcs in 3D; paths rebuilt on `GeoMapView.ModeChanged` / `Moved`;
   coloured by flight phase; a tap on an aircraft — `GraphSelector.RayClicked`, offered
   before the routes — selects it: `GraphInfoPanel.ShowFlight` card, path line, airports lit).
+- Live stream (B41, B46, B47): `LiveFlights` polls the cloud feed (`aws/`, `live_feed.txt`) or `scripts/stream_replay.py` and
+  draws the aircraft; `ReplayClock` + `UI/ReplayControls` pick the day and time (`?day=`, `?t=`), `StreamGraph` builds the graph
+  from the feed. Night look: `NightLook`, `AircraftTrails`. ExpoHall runtime scripts (`HallBoard`, `HallSound`, `HallDecor`)
+  add themselves only in a scene with an `ExpoHall` object; its model and editor scripts are not in this repo.
 - Real connections (B7): while live flights are shown, `ConnectionFinder.Connect` (route
   gesture, voice) searches that day's passenger flights with `ConnectionSearch`
   (≤ 3 flights, 45 min – 6 h at each change, optional same airline): card via

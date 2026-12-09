@@ -46,11 +46,11 @@ public class DataDashboard : MonoBehaviour
     public GeoMapView geoMap;
     [Tooltip("Live flights (flight simulation panel), opened from the sidebar. Found in the scene if unset; added to this object if the scene has none.")]
     public FlightPanel flights;
-    [Tooltip("Live stream (LiveFlights, key L or dashboard Controls page; TASKS B41). Off: nothing of it is added. A build can also be started with -stream.")]
+    [Tooltip("Live stream (LiveFlights, key L or the dashboard's Live stream page; TASKS B41). Off: nothing of it is added. A build can also be started with -stream.")]
     public bool liveStream = true;
     [Tooltip("Selecting an airport while the dashboard is open switches to the Selected page.")]
     public bool followSelection = true;
-    [Tooltip("Picking an airport (Find, Airports, Insights) turns you (the XR Origin) to face it.")]
+    [Tooltip("Picking an airport (Find, Airports, Insights) turns you a little towards it when it is out of view (ViewTurn).")]
     public bool turnToSelection = true;
     public bool startOpen = false;
 
@@ -61,17 +61,24 @@ public class DataDashboard : MonoBehaviour
     public float heightOffset = -0.1f;
 
     [Header("Follow the user")]
-    [Tooltip("Lazily follow the head: stays put while you read, glides back in front when you turn or walk away.")]
+    [Tooltip("The panel stays where it was put (turning your head does not move it) and comes to you again when you walk away from it. It always opens at `distance` from your eyes.")]
     public bool followView = true;
-    [Tooltip("Starts following once the panel is this many degrees (horizontally) away from where you look.")]
+    [Tooltip("No longer used: turning the head does not move the panel any more (see comeBackDistance).")]
     public float followAngle = 40f;
-    [Tooltip("Starts following once its place in front of you is this far away (walking) (m).")]
+    [Tooltip("No longer used (see comeBackDistance).")]
     public float followDistance = 0.4f;
-    [Tooltip("Beyond this (e.g. after a teleport) the panel jumps instead of gliding (m).")]
+    [Tooltip("Beyond this (e.g. after a teleport) the panel jumps to you instead of gliding (m).")]
     public float snapDistance = 2f;
     [Tooltip("Follow smoothing; higher = snappier.")]
     public float followSpeed = 3f;
+    [Tooltip("The panel comes to you again once you are this much farther from it (m) than you were when it was put in place.")]
+    public float comeBackDistance = 1.5f;
 
+    [Header("Map")]
+    [Tooltip("An invisible box around the flat map: the dashboard does not open inside it or in front of the map, and cannot be dragged into it. Not for the dome and the 3D layout.")]
+    public bool keepOutOfMap = true;
+    [Tooltip("Space kept between the map's box and the nearest edge of the dashboard (m).")]
+    public float mapBoxMargin = 0.1f;
     [Header("UI sounds")]
     public bool uiSounds = true;
     [Tooltip("Optional clips. Empty = short tones generated at runtime (no asset needed).")]
@@ -81,7 +88,7 @@ public class DataDashboard : MonoBehaviour
     public AudioClip closeSound;
     [Range(0f, 1f)] public float soundVolume = 0.5f;
 
-    public enum Tab { Overview, Insights, Airports, Routes, TrafficMix, Clusters, Selected, Find, Filters, Controls }
+    public enum Tab { Overview, Insights, Airports, Routes, TrafficMix, Clusters, Selected, Find, Filters, Controls, Stream }
     private enum FindSort { Name, Country, Traffic }
 
     // Layout (canvas units, 1000 = 1 m). Fixed on purpose: the panel is designed as a whole.
@@ -94,6 +101,7 @@ public class DataDashboard : MonoBehaviour
 
     private static readonly Tab[] ExploreTabs = { Tab.Overview, Tab.Insights, Tab.Airports, Tab.Routes, Tab.TrafficMix, Tab.Clusters };
     private static readonly Tab[] ToolTabs = { Tab.Selected, Tab.Find, Tab.Filters, Tab.Controls };
+    private static readonly Tab[] ToolTabsWithStream = { Tab.Selected, Tab.Find, Tab.Filters, Tab.Stream, Tab.Controls };
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private static readonly string[] MonthShort = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
@@ -107,8 +115,8 @@ public class DataDashboard : MonoBehaviour
     private TextMeshProUGUI sourceText; // data source credit under every page
     private TextMeshProUGUI mapButtonLabel;
     private Button flightsButton;
-    // Controls page: the voice commands instead of the buttons.
-    private bool controlsVoice;
+    // Controls page: which tab (the sections of ControlsHelp.Rows, then the voice commands).
+    private int controlsPage;
     private readonly Dictionary<Tab, NavItem> nav = new Dictionary<Tab, NavItem>();
     private Tab current = Tab.Overview;
     private GraphNode pinned;            // compared with the selected airport on the Selected page
@@ -117,6 +125,7 @@ public class DataDashboard : MonoBehaviour
     private int findPage;
     private InputAction toggleAction;
     private bool following;
+    private bool userPlaced; // the user dragged the panel (PanelDragHandle): it no longer follows the head
 
     private class NavItem
     {
@@ -142,6 +151,8 @@ public class DataDashboard : MonoBehaviour
         if (recenter == null) recenter = gameObject.AddComponent<GraphRecenter>();
         if (geoMap == null) geoMap = FindFirstObjectByType<GeoMapView>();
         if (geoMap == null) geoMap = gameObject.AddComponent<GeoMapView>();
+        // The map appeared while the dashboard is open (Live stream): it glides out of the map's way, unless you put it there.
+        geoMap.ModeChanged += onMap => { if (onMap && IsOpen && !userPlaced) following = true; };
         if (flights == null) flights = FindFirstObjectByType<FlightPanel>();
         if (flights == null) flights = gameObject.AddComponent<FlightPanel>();
         bool stream = liveStream || System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-stream") >= 0;
@@ -199,51 +210,183 @@ public class DataDashboard : MonoBehaviour
             if (IsOpen) Close();
             else Open();
         }
+        if (canvas != null && IsOpen && current == Tab.Stream) TickStream();
     }
 
     private void LateUpdate()
     {
-        if (!followView || !IsOpen) return;
+        if (!followView || !IsOpen || userPlaced) return; // dragged by the user: it stays where it was put
         Camera cam = Camera.main;
         if (cam == null) return;
 
+        // It stays put: turning the head does not move it. It comes to you once you are this much farther from it than the
+        // distance it opens at (walking, a teleport), glides there, and stays again.
         Transform head = cam.transform;
-        Vector3 forward = UIKit.FlatForward(head);
-        Vector3 targetPosition = head.position + forward * distance + Vector3.up * heightOffset;
         Transform panel = canvas.transform;
-        float offset = Vector3.Distance(panel.position, targetPosition);
+        if (!following && Vector3.Distance(panel.position, head.position) > distance + comeBackDistance) following = true;
+        if (!following) return;
 
-        if (offset > snapDistance)
+        TargetPlace(head, out Vector3 targetPosition, out Quaternion targetRotation);
+        if (Vector3.Distance(panel.position, targetPosition) > snapDistance)
         {
-            PlaceInFront(head);
+            PlaceAtTarget(head);
             following = false;
             return;
         }
-
-        Vector3 toPanel = Vector3.ProjectOnPlane(panel.position - head.position, Vector3.up);
-        float angle = toPanel.sqrMagnitude > 1e-6f ? Vector3.Angle(forward, toPanel) : 0f;
-        if (!following && (offset > followDistance || angle > followAngle)) following = true;
-        if (!following) return;
-
         float t = 1f - Mathf.Exp(-followSpeed * Time.deltaTime);
         panel.position = Vector3.Lerp(panel.position, targetPosition, t);
-        Vector3 away = Vector3.ProjectOnPlane(panel.position - head.position, Vector3.up);
-        if (away.sqrMagnitude > 1e-6f)
-        {
-            // Stays upright and keeps facing the user while it moves.
-            panel.rotation = Quaternion.Slerp(panel.rotation, Quaternion.LookRotation(away, Vector3.up), t);
-        }
+        panel.rotation = Quaternion.Slerp(panel.rotation, targetRotation, t); // stays upright and faces the user while it moves
         if (Vector3.Distance(panel.position, targetPosition) < 0.03f) following = false;
     }
 
-    private void PlaceInFront(Transform head)
+    private const float CanvasScale = 0.001f; // UIKit.WorldCanvas: 1000 units = 1 m
+
+    // Where the dashboard opens: `distance` from the eyes, in front and a little below. With the flat map open and its box
+    // in the way, turned aside (the nearest direction that is clear), so that it is beside the map and still near you.
+    private void TargetPlace(Transform head, out Vector3 position, out Quaternion rotation)
     {
         Vector3 forward = UIKit.FlatForward(head);
-        canvas.transform.position = head.position + forward * distance + Vector3.up * heightOffset;
+        float pitch = Mathf.Atan2(heightOffset, distance) * Mathf.Rad2Deg;
+        Vector3 direction = Quaternion.AngleAxis(-pitch, Vector3.Cross(Vector3.up, forward)) * forward; // turning about the right axis tips down: below the eyes needs +
+        position = head.position + direction * distance;
+        // Turned aside when it would be inside the map's box or hide the map behind it. Standing so close that every
+        // direction hides some of the map: at least not inside the box.
+        if ((InMapBox(position) || HidesMap(position)) && !TryTurnAside(head, direction, true, ref position))
+        {
+            TryTurnAside(head, direction, false, ref position);
+        }
+        Vector3 flat = Vector3.ProjectOnPlane(position - head.position, Vector3.up);
         // A world-space canvas reads correctly when its +Z points away from the viewer.
-        canvas.transform.rotation = Quaternion.LookRotation(forward, Vector3.up);
+        rotation = flat.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(flat, Vector3.up) : Quaternion.LookRotation(forward, Vector3.up);
     }
 
+    // The nearest direction (5 deg steps, the side you stand on first) where the dashboard is out of the map's way.
+    private bool TryTurnAside(Transform head, Vector3 direction, bool alsoNotHiding, ref Vector3 position)
+    {
+        float preferred = MapSide(head) >= 0f ? 1f : -1f;
+        for (int step = 0; step <= 36; step++)
+        {
+            for (int k = 0; k < 2; k++)
+            {
+                float sign = k == 0 ? preferred : -preferred;
+                Vector3 candidate = head.position + Quaternion.AngleAxis(sign * step * 5f, Vector3.up) * direction * distance;
+                if (InMapBox(candidate) || (alsoNotHiding && HidesMap(candidate))) continue;
+                position = candidate;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void PlaceAtTarget(Transform head)
+    {
+        TargetPlace(head, out Vector3 position, out Quaternion rotation);
+        canvas.transform.position = position;
+        canvas.transform.rotation = rotation;
+        canvas.transform.localScale = Vector3.one * CanvasScale;
+    }
+
+    // ---- The invisible box around the flat map ----------------------------------
+
+    private int boxFrame = -1;
+    private Vector3 boxOrigin, boxEast, boxUp, boxNorth, boxMin, boxMax;
+    private bool boxValid;
+
+    // The box (in the map's own horizontal frame: east, up, north) that holds the map, its band of airports and the names beyond,
+    // from the rim and the middle of the map as it is placed (tilted, curved), made once a frame.
+    private bool MapBox()
+    {
+        if (boxFrame == Time.frameCount) return boxValid;
+        boxFrame = Time.frameCount;
+        boxValid = false;
+        if (!keepOutOfMap || geoMap == null || graph == null || !geoMap.Ready || !geoMap.IsMap || geoMap.IsDome ||
+            geoMap.ChangingShape || geoMap.Projection == null || geoMap.mapRadius <= 0f) return false;
+
+        Transform g = graph.transform;
+        Vector3 centre = g.TransformPoint(geoMap.Projection.Surface(Vector2.zero));
+        Vector3 east = Vector3.ProjectOnPlane(g.TransformPoint(geoMap.Projection.Surface(new Vector2(1f, 0f))) - centre, Vector3.up);
+        if (east.sqrMagnitude < 1e-8f) return false;
+        boxEast = east.normalized;
+        boxUp = Vector3.up;
+        boxNorth = Vector3.Cross(boxEast, boxUp);
+        boxOrigin = centre;
+
+        float outer = geoMap.MapRadiusDegrees * (geoMap.mapRadius + geoMap.bandGap + geoMap.bandWidth + 0.06f) / geoMap.mapRadius;
+        boxMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+        boxMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+        for (int ring = 0; ring < 2; ring++)
+        {
+            float r = ring == 0 ? outer : outer * 0.5f;
+            for (int i = 0; i < 24; i++)
+            {
+                float a = 2f * Mathf.PI * i / 24f;
+                Vector3 p = g.TransformPoint(geoMap.Projection.Surface(new Vector2(Mathf.Sin(a), Mathf.Cos(a)) * r)) - boxOrigin;
+                var local = new Vector3(Vector3.Dot(p, boxEast), Vector3.Dot(p, boxUp), Vector3.Dot(p, boxNorth));
+                boxMin = Vector3.Min(boxMin, local);
+                boxMax = Vector3.Max(boxMax, local);
+            }
+        }
+        boxMin = Vector3.Min(boxMin, Vector3.zero);
+        boxMax = Vector3.Max(boxMax, Vector3.zero);
+        boxValid = true;
+        return true;
+    }
+
+    // The middle, the corners and the edge middles of the dashboard as it would stand at `position`, facing the eyes.
+    private readonly Vector3[] panelPoints = new Vector3[9];
+
+    private bool PanelPoints(Vector3 position)
+    {
+        Camera cam = Camera.main;
+        if (cam == null) return false;
+        Vector3 flat = Vector3.ProjectOnPlane(position - cam.transform.position, Vector3.up);
+        Vector3 right = flat.sqrMagnitude > 1e-6f ? Vector3.Cross(Vector3.up, flat.normalized) : Vector3.right;
+        int i = 0;
+        for (int x = -1; x <= 1; x++)
+        {
+            for (int y = -1; y <= 1; y++)
+            {
+                panelPoints[i++] = position + right * (x * 0.5f * Size.x * CanvasScale) + Vector3.up * (y * 0.5f * Size.y * CanvasScale);
+            }
+        }
+        return true;
+    }
+
+    private Vector3 ToBox(Vector3 point)
+    {
+        Vector3 p = point - boxOrigin;
+        return new Vector3(Vector3.Dot(p, boxEast), Vector3.Dot(p, boxUp), Vector3.Dot(p, boxNorth));
+    }
+
+    /// <summary>True when any part of the dashboard at `position` is inside the (invisible) box around the flat map, plus the margin.</summary>
+    private bool InMapBox(Vector3 position)
+    {
+        if (!MapBox() || !PanelPoints(position)) return false;
+        float m = mapBoxMargin;
+        foreach (Vector3 point in panelPoints)
+        {
+            Vector3 local = ToBox(point);
+            if (local.x > boxMin.x - m && local.x < boxMax.x + m &&
+                local.y > boxMin.y - m && local.y < boxMax.y + m &&
+                local.z > boxMin.z - m && local.z < boxMax.z + m) return true;
+        }
+        return false;
+    }
+
+    // True when the dashboard at `position` would be between the eyes and the map: a line from the eyes through it reaches the box.
+    private bool HidesMap(Vector3 position)
+    {
+        Camera cam = Camera.main;
+        if (cam == null || !MapBox() || !PanelPoints(position)) return false;
+        Vector3 eye = ToBox(cam.transform.position);
+        foreach (Vector3 point in panelPoints)
+        {
+            if (new Bounds((boxMin + boxMax) * 0.5f, boxMax - boxMin).IntersectRay(new Ray(eye, ToBox(point) - eye))) return true;
+        }
+        return false;
+    }
+    // Which side of the map's middle you stand on (east is positive).
+    private float MapSide(Transform head) => MapBox() ? Vector3.Dot(head.position - boxOrigin, boxEast) : 1f;
     /// <summary>Open as far as the user is concerned: false as soon as it starts fading out.</summary>
     public bool IsOpen => canvas != null && canvas.gameObject.activeSelf && (panelTransition == null || panelTransition.Shown);
 
@@ -259,10 +402,11 @@ public class DataDashboard : MonoBehaviour
         Camera cam = Camera.main;
         if (cam != null)
         {
-            PlaceInFront(cam.transform);
+            PlaceAtTarget(cam.transform);
             canvas.worldCamera = cam;
         }
         following = false;
+        userPlaced = false; // it opens near you every time, wherever it was dragged to last
         // Grows from the button that opened it (the wrist Menu), else from the left hand (≡ button).
         Transition.Show(PanelTransition.CalledFrom(PanelTransition.HandPosition(InteractorHandedness.Left)));
         if (infoPanel != null) infoPanel.SetSuppressed(true);
@@ -321,14 +465,29 @@ public class DataDashboard : MonoBehaviour
         // Sidebar: dataset, navigation, actions.
         Image side = UIKit.Box(root, "Sidebar", new Color(1f, 1f, 1f, 0.03f), UIKit.PanelRadius);
         UIKit.Place(side.rectTransform, 0f, 0f, SideWidth, Size.y);
+
+        // The whole panel is a handle: grab it anywhere that is not a button, a slider or a row, and drag it. Made before all of
+        // those, so they stay on top of it and keep their clicks.
+        Image grab = UIKit.Box(root, "Drag Handle", new Color(1f, 1f, 1f, 0f), 0f);
+        grab.raycastTarget = true;
+        UIKit.Place(grab.rectTransform, 0f, 0f, Size.x, Size.y);
+        PanelDragHandle drag = grab.gameObject.AddComponent<PanelDragHandle>();
+        drag.target = canvas.transform;
+        drag.radius = distance;          // dragged over a sphere around you: the distance does not change
+        drag.isBlocked = InMapBox;       // and not into the box around the map
+        drag.DragStarted += () => { userPlaced = true; following = false; };
+        Image grip = UIKit.Box(root, "Drag Grip", new Color(1f, 1f, 1f, 0.28f), 3f);
+        UIKit.Place(grip.rectTransform, Size.x * 0.5f - 40f, 9f, 80f, 6f);
         TextMeshProUGUI title = UIKit.Text(root, "Flight data", 34f, UIKit.TextColor, Pad, Pad, SideWidth - Pad, 44f);
         title.fontStyle = FontStyles.Bold;
         datasetText = UIKit.Text(root, "", 17f, UIKit.MutedTextColor, Pad, Pad + 44f, SideWidth - Pad - 10f, 70f);
         datasetText.lineSpacing = -8f;
 
         float y = 140f;
-        y = NavGroup(root, "EXPLORE", ExploreTabs, y);
-        NavGroup(root, "TOOLS", ToolTabs, y + 10f);
+        // One more tool tab with the stream: the rows are a little closer so that the actions below still fit.
+        float step = ControlsHelp.ShowLiveStream ? 31f : 34f;
+        y = NavGroup(root, "EXPLORE", ExploreTabs, y, step);
+        NavGroup(root, "TOOLS", ControlsHelp.ShowLiveStream ? ToolTabsWithStream : ToolTabs, y + 10f, step);
         // Actions, bottom up: Timeline, Live flights, Map view.
         const float actionHeight = 38f;
         const float actionStep = actionHeight + 5f;
@@ -377,14 +536,14 @@ public class DataDashboard : MonoBehaviour
                                 TextAlignmentOptions.Right);
     }
 
-    private float NavGroup(Transform root, string caption, Tab[] tabs, float y)
+    private float NavGroup(Transform root, string caption, Tab[] tabs, float y, float step)
     {
         UIKit.Text(root, caption, 15f, UIKit.MutedTextColor, Pad, y, SideWidth - Pad, 22f).characterSpacing = 8f;
         y += 26f;
         foreach (Tab tab in tabs)
         {
             Tab t = tab;
-            Button button = UIKit.Button(root, PageName(tab), () => Show(t), 14f, y, SideWidth - 28f, 32f,
+            Button button = UIKit.Button(root, PageName(tab), () => Show(t), 14f, y, SideWidth - 28f, Mathf.Min(32f, step),
                                          UIKit.ButtonStyle.Ghost, UIKit.BodySize);
             TextMeshProUGUI label = button.GetComponentInChildren<TextMeshProUGUI>();
             label.alignment = TextAlignmentOptions.Left;
@@ -396,7 +555,7 @@ public class DataDashboard : MonoBehaviour
             indicator.rectTransform.sizeDelta = new Vector2(4f, 0f);
             indicator.rectTransform.anchoredPosition = new Vector2(6f, 0f);
             nav[tab] = new NavItem { button = button, indicator = indicator, label = label };
-            y += 34f;
+            y += step;
         }
         return y;
     }
@@ -428,13 +587,13 @@ public class DataDashboard : MonoBehaviour
         if (live.Shown)
         {
             live.Hide();
-            Show(Tab.Controls);
+            Show(Tab.Stream);
             return;
         }
-        // The aircraft are only drawn on the map: close the dashboard and open the map, so that they are seen.
-        Close();
+        // The aircraft are only drawn on the map: open it. The dashboard stays, so that the day can be picked at once.
         if (geoMap != null && !geoMap.IsMap) geoMap.SetMap(true);
         live.Show();
+        Show(Tab.Stream);
     }
 
     private void UpdateDatasetText()
@@ -453,6 +612,7 @@ public class DataDashboard : MonoBehaviour
             case Tab.TrafficMix: return "Traffic mix";
             case Tab.Selected: return "Selected airport";
             case Tab.Find: return "Find airport";
+            case Tab.Stream: return "Live stream";
             default: return tab.ToString();
         }
     }
@@ -470,6 +630,7 @@ public class DataDashboard : MonoBehaviour
             case Tab.Selected: return pinned != null ? "Two airports side by side" : "Charts of the airport you selected";
             case Tab.Find: return "Pick an airport to select it and turn towards it";
             case Tab.Filters: return "Show part of the network; airports outside it are dimmed";
+            case Tab.Stream: return "Replay of the cloud feed on the map · pick the day and the time";
             case Tab.Controls: return StudyCondition.Text("Every control in the headset and in the Editor (also in docs/CONTROLS.md)",
                                                        "Every control with the mouse and the keyboard");
             default: return "";
@@ -494,6 +655,7 @@ public class DataDashboard : MonoBehaviour
         if (month) periodChip.text = "Timeline: " + MonthLabel(graph.PeriodName(graph.Period));
 
         for (int i = content.childCount - 1; i >= 0; i--) Destroy(content.GetChild(i).gameObject);
+        replay = null;
         if (graph == null || !graph.IsLoaded) return;
 
         switch (tab)
@@ -508,91 +670,163 @@ public class DataDashboard : MonoBehaviour
             case Tab.Find: BuildFind(); break;
             case Tab.Filters: BuildFilters(); break;
             case Tab.Controls: BuildControls(); break;
+            case Tab.Stream: BuildStream(); break;
         }
+    }
+
+    // ---- Live stream ----------------------------------------------------
+
+    private ReplayControls replay;      // the replay controls of the Stream page, while it is shown
+    private string streamState;         // what the Stream page was built for: it is built again when this changes
+    private float nextStreamTick;
+
+    private LiveFlights liveRef;
+    private StreamGraph streamGraphRef;
+
+    private string StreamState()
+    {
+        if (liveRef == null) liveRef = FindFirstObjectByType<LiveFlights>();
+        if (streamGraphRef == null) streamGraphRef = FindFirstObjectByType<StreamGraph>();
+        return (liveRef != null && liveRef.Shown) + "/" + (liveRef != null && liveRef.ReplaySupported) + "/" +
+               (streamGraphRef != null && streamGraphRef.Running);
+    }
+
+    // A few times a second while the Stream page is open: built again when the stream was switched (L, J) or its days arrived.
+    private void TickStream()
+    {
+        if (Time.unscaledTime < nextStreamTick) return;
+        nextStreamTick = Time.unscaledTime + 0.2f;
+        if (StreamState() != streamState) Show(Tab.Stream);
+        else if (replay != null) replay.Tick();
+    }
+
+    private void BuildStream()
+    {
+        streamState = StreamState();
+        LiveFlights live = liveRef;
+        StreamGraph graphStream = streamGraphRef;
+        if (live == null)
+        {
+            Body("The live stream is not part of this build.", 0f, 0f, W, 40f);
+            return;
+        }
+        // The two switches (they were on the Controls page).
+        UIKit.Button(content, live.Shown ? "Live stream: On" : "Live stream: Off", () => ToggleLiveStream(live), 0f, 0f, 224f, 48f,
+                     live.Shown ? UIKit.ButtonStyle.Primary : UIKit.ButtonStyle.Secondary, UIKit.SmallSize);
+        if (graphStream != null)
+        {
+            UIKit.Button(content, graphStream.Running ? "Stream graph: On" : "Stream graph: Off", () => { graphStream.Toggle(); Show(Tab.Stream); },
+                         236f, 0f, 224f, 48f, graphStream.Running ? UIKit.ButtonStyle.Primary : UIKit.ButtonStyle.Secondary, UIKit.SmallSize);
+        }
+        if (!live.Shown)
+        {
+            Body("Switch the live stream on to see aircraft on the map, replayed from the cloud feed.\n\n" +
+                 "Once it is on, pick any day the feed has built, then play, pause, speed up or jump through the day. " +
+                 "The clock of the feed itself runs until you use one of these controls.\n\n" +
+                 "Stream graph builds the graph from the flights as they appear: it starts empty.", 0f, 76f, W, 220f);
+            return;
+        }
+        if (!live.ReplaySupported)
+        {
+            Body("Waiting for the feed's list of days...\n\nIf this stays, the feed is an older version: it plays its own clock and has " +
+                 "no day to pick.", 0f, 76f, W, 120f);
+            return;
+        }
+        replay = new ReplayControls(live, content, W, 60f);
+        Body("Close this window (X) to watch the aircraft on the map. The replay keeps running.", 0f, H - 24f, W, 24f);
     }
 
     // ---- Controls ------------------------------------------------------
 
     private void BuildControls()
     {
+        // One tab per section of ControlsHelp.Rows plus the voice commands: all rows in one table did not fit (rows
+        // became too small for their text, which TextMeshPro then did not draw at all).
+        var tabs = new List<string>();
+        var sections = new List<List<ControlsHelp.Row>>();
+        foreach (ControlsHelp.Row row in ControlsHelp.Rows)
+        {
+            if (row.IsSection)
+            {
+                tabs.Add(row.action);
+                sections.Add(new List<ControlsHelp.Row>());
+            }
+            else if (sections.Count > 0) sections[sections.Count - 1].Add(row);
+        }
+        tabs.Add("Voice");
+        controlsPage = Mathf.Clamp(controlsPage, 0, sections.Count);
+        bool voice = controlsPage == sections.Count;
+        Toggles(tabs, 0f, 0f, W, ControlsTabHeight,
+                i => (controlsPage == i, () => { controlsPage = i; Show(Tab.Controls); }));
+
+        const float top = ControlsTabHeight + ControlsTabGap;
         var rows = new List<string[]>();
         float y;
-        if (controlsVoice)
+        if (voice)
         {
             foreach ((string say, string does) in ControlsHelp.Voice) rows.Add(new[] { say, does });
-            FitRows(rows.Count, out float voiceRow, out float voiceFont);
-            y = Table(0f, 0f, W, new[] { StudyCondition.Text("Hold Y (N in the Editor), say, release", "Hold N, say, release"), "Does" }, new[] { 0f, 0.58f }, rows, null,
-                      voiceRow, voiceFont);
+            FitRows(rows.Count, false, out float voiceRow, out float voiceFont);
+            Table(0f, top, W, new[] { StudyCondition.Text("Hold Y (N in the Editor), say, release", "Hold N, say, release"), "Does" }, new[] { 0f, 0.58f }, rows, null,
+                  voiceRow, voiceFont);
+            return;
         }
-        else if (StudyCondition.IsDesktop)
+        if (StudyCondition.IsDesktop)
         {
             // Desktop condition: only the mouse / keyboard way of each control.
-            string accent = ColorUtility.ToHtmlStringRGB(UIKit.AccentColor);
-            foreach (ControlsHelp.Row row in ControlsHelp.Rows)
+            foreach (ControlsHelp.Row row in sections[controlsPage])
             {
-                if (!row.OnDesktop) continue;
-                rows.Add(row.IsSection
-                    ? new[] { "<color=#" + accent + "><b>" + row.action.ToUpperInvariant() + "</b></color>", "" }
-                    : new[] { row.action, row.editor });
+                if (row.OnDesktop) rows.Add(new[] { row.action, row.editor });
             }
-            FitRows(rows.Count, out float rowHeight, out float fontSize);
-            y = Table(0f, 0f, W, new[] { "Action", ControlsHelp.DesktopColumn }, new[] { 0f, 0.4f }, rows, null,
+            FitRows(rows.Count, true, out float rowHeight, out float fontSize);
+            y = Table(0f, top, W, new[] { "Action", ControlsHelp.DesktopColumn }, new[] { 0f, 0.4f }, rows, null,
                       rowHeight, fontSize);
         }
         else
         {
-            string accent = ColorUtility.ToHtmlStringRGB(UIKit.AccentColor);
-            foreach (ControlsHelp.Row row in ControlsHelp.Rows)
-            {
-                rows.Add(row.IsSection
-                    ? new[] { "<color=#" + accent + "><b>" + row.action.ToUpperInvariant() + "</b></color>", "", "", "" }
-                    : new[] { row.action, row.controller, row.hands, row.editor });
-            }
-            FitRows(rows.Count, out float rowHeight, out float fontSize);
-            y = Table(0f, 0f, W, new[] { "Action", "Controller", "Hands", "Editor" }, new[] { 0f, 0.26f, 0.6f, 0.85f }, rows, null,
+            foreach (ControlsHelp.Row row in sections[controlsPage]) rows.Add(new[] { row.action, row.controller, row.hands, row.editor });
+            FitRows(rows.Count, true, out float rowHeight, out float fontSize);
+            y = Table(0f, top, W, new[] { "Action", "Controller", "Hands", "Editor" }, new[] { 0f, 0.26f, 0.6f, 0.85f }, rows, null,
                       rowHeight, fontSize);
         }
         y += 12f;
-        StreamGraph streamGraph = FindFirstObjectByType<StreamGraph>();
-        if (streamGraph != null && !controlsVoice)
-        {
-            // Above the button row, at the right: the table leaves that line free (FitRows).
-            UIKit.Button(content, streamGraph.Running ? "Stream graph: On" : "Stream graph: Off",
-                         () => { streamGraph.Toggle(); Show(Tab.Controls); }, W - 280f, y + 52f, 280f, 44f,
-                         streamGraph.Running ? UIKit.ButtonStyle.Primary : UIKit.ButtonStyle.Secondary, UIKit.SmallSize);
-        }
-        LiveFlights liveFlights = FindFirstObjectByType<LiveFlights>();
-        if (liveFlights != null && !controlsVoice)
-        {
-            // Left of the stream graph button.
-            UIKit.Button(content, liveFlights.Shown ? "Live stream: On" : "Live stream: Off",
-                         () => ToggleLiveStream(liveFlights), W - 572f, y + 52f, 280f, 44f,
-                         liveFlights.Shown ? UIKit.ButtonStyle.Primary : UIKit.ButtonStyle.Secondary, UIKit.SmallSize);
-        }
-        if (recenter != null && !controlsVoice)
+        if (recenter != null)
         {
             UIKit.Button(content, "Go to graph centre", recenter.Recenter, 0f, y, 250f, 44f,
                          UIKit.ButtonStyle.Secondary, UIKit.SmallSize, UIIcon.Shape.Recenter);
         }
-        if (!controlsVoice)
-        {
-            // Comfort: jumps and fades instead of large movement (map / dome switches, intro, route light, panels).
-            bool reduce = Comfort.ReduceMotion;
-            float bw = Mathf.Min(220f, W - 280f - 262f - 12f);
-            UIKit.Button(content, reduce ? "Reduce motion: On" : "Reduce motion: Off",
-                         () => { Comfort.ReduceMotion = !Comfort.ReduceMotion; Show(Tab.Controls); }, 262f, y, bw, 44f,
-                         reduce ? UIKit.ButtonStyle.Primary : UIKit.ButtonStyle.Secondary, UIKit.SmallSize,
-                         reduce ? UIIcon.Shape.Check : UIIcon.Shape.None);
-        }
-        Toggles(new List<string> { "Buttons", "Voice" }, W - 280f, y, 280f, 44f,
-                i => (controlsVoice == (i == 1), () => { controlsVoice = i == 1; Show(Tab.Controls); }));
+        // Comfort: jumps and fades instead of large movement (map / dome switches, intro, route light, panels).
+        bool reduce = Comfort.ReduceMotion;
+        UIKit.Button(content, reduce ? "Reduce motion: On" : "Reduce motion: Off",
+                     () => { Comfort.ReduceMotion = !Comfort.ReduceMotion; Show(Tab.Controls); }, 262f, y, 220f, 44f,
+                     reduce ? UIKit.ButtonStyle.Primary : UIKit.ButtonStyle.Secondary, UIKit.SmallSize,
+                     reduce ? UIIcon.Shape.Check : UIIcon.Shape.None);
+        // Right of it: the night look (NightLook; off at every start).
+        UIKit.Button(content, NightLook.On ? "Night look: On" : "Night look: Off",
+                     () => { NightLook.Toggle(); Show(Tab.Controls); }, 494f, y, W - 494f, 44f,
+                     NightLook.On ? UIKit.ButtonStyle.Primary : UIKit.ButtonStyle.Secondary, UIKit.SmallSize,
+                     NightLook.On ? UIIcon.Shape.Check : UIIcon.Shape.None);
+        // Second row: how loud the hall is (HallSound; 0 = off).
+        y += 52f;
+        int percent = Mathf.RoundToInt(HallSound.Volume * 100f);
+        UIKit.Text(content, percent == 0 ? "Hall sound: Off" : $"Hall sound: {percent} %", UIKit.SmallSize, UIKit.TextColor,
+                   0f, y, 250f, 44f, TextAlignmentOptions.Left);
+        UIKit.Button(content, "Quieter", () => { HallSound.Volume -= 0.1f; Show(Tab.Controls); }, 262f, y, 130f, 44f,
+                     UIKit.ButtonStyle.Secondary, UIKit.SmallSize);
+        UIKit.Button(content, "Louder", () => { HallSound.Volume += 0.1f; Show(Tab.Controls); }, 402f, y, 130f, 44f,
+                     UIKit.ButtonStyle.Secondary, UIKit.SmallSize);
+        UIKit.Button(content, percent == 0 ? "Sound on" : "Sound off", () => { HallSound.Volume = percent == 0 ? HallSound.StartVolume : 0f; Show(Tab.Controls); },
+                     542f, y, 150f, 44f, UIKit.ButtonStyle.Secondary, UIKit.SmallSize);
     }
 
-    /// <summary>Row height / font size so a Controls table plus the buttons below it fit the page (26 / 17 at most).</summary>
-    private void FitRows(int count, out float rowHeight, out float fontSize)
+    private const float ControlsTabHeight = 44f;
+    private const float ControlsTabGap = 10f;
+
+    /// <summary>Row height / font size so a Controls table, its tabs and the buttons below it fit the page (26 / 17 at most).</summary>
+    private void FitRows(int count, bool buttons, out float rowHeight, out float fontSize)
     {
-        // table header + bottom padding, gap, button row, and the stream graph's row when it is there
-        float chrome = 34f + 10f + 12f + 44f + (ControlsHelp.ShowLiveStream ? 52f : 0f);
+        // tabs, table header + bottom padding; below it: gap and the button row
+        float chrome = ControlsTabHeight + ControlsTabGap + 34f + 10f;
+        if (buttons) chrome += 12f + 44f + 8f + 44f; // two button rows
         rowHeight = Mathf.Min(26f, (H - chrome) / Mathf.Max(1, count));
         fontSize = Mathf.Min(17f, rowHeight * 0.66f);
     }
@@ -1163,7 +1397,7 @@ public class DataDashboard : MonoBehaviour
                      UIKit.BodySize, UIIcon.Shape.Next).interactable = findPage < pages - 1;
     }
 
-    /// <summary>Selects the airport and, if enabled, turns the XR Origin to face it.</summary>
+    /// <summary>Selects the airport and, if enabled, turns a little towards it.</summary>
     private void FocusAirport(GraphNode node)
     {
         if (selector != null) selector.SelectNode(node);
@@ -1181,16 +1415,9 @@ public class DataDashboard : MonoBehaviour
 
     private void TurnToward(Vector3 point)
     {
-        if (!turnToSelection) return;
-        XROrigin origin = FindFirstObjectByType<XROrigin>();
-        Camera cam = Camera.main;
-        if (origin == null || cam == null) return;
-        Vector3 forward = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up);
-        Vector3 toPoint = Vector3.ProjectOnPlane(point - cam.transform.position, Vector3.up);
-        if (forward.sqrMagnitude < 1e-6f || toPoint.sqrMagnitude < 1e-6f) return;
-        origin.RotateAroundCameraUsingOriginUp(Vector3.SignedAngle(forward, toPoint, Vector3.up));
+        if (!turnToSelection || ViewTurn.Toward(point) == 0f) return;
         // Keep the dashboard in front after the turn.
-        if (IsOpen) PlaceInFront(cam.transform);
+        if (IsOpen && !userPlaced && Camera.main != null) PlaceAtTarget(Camera.main.transform);
     }
 
     // ---- Insights --------------------------------------------------------

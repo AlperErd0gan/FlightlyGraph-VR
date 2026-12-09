@@ -27,6 +27,8 @@ public class StreamGraph : MonoBehaviour
     private bool warned;
 
     public bool Running { get; private set; }
+    /// <summary>Flights of this run whose route the graph does not have.</summary>
+    public int Unknown => unknown;
 
     private void Awake()
     {
@@ -74,6 +76,17 @@ public class StreamGraph : MonoBehaviour
         live.FlightSeen += OnFlight;
         graph.SetStreamMask(true);
         Debug.Log("StreamGraph: started with an empty graph.");
+    }
+
+    /// <summary>The replay jumped to another moment: the graph empties and builds up again from there.</summary>
+    public void Rebuild()
+    {
+        if (!Running || graph == null) return;
+        pending.Clear();
+        budget = 0f;
+        unknown = 0;
+        warned = false;
+        graph.SetStreamMask(true);
     }
 
     private void Stop()

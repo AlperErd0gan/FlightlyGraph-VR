@@ -68,12 +68,13 @@ public class GuidedTour : MonoBehaviour
     public bool IsRunning { get; private set; }
 
     /// <summary>
-    /// True while a tour runs: user input (selection, routes, dashboard, view mode, hand
-    /// teleport) is ignored so nobody can derail the demo; only the Stop button works.
+    /// True while a tour runs, and before the first Start exploring (StartPanel.BeforeStart): user input (selection,
+    /// routes, dashboard, view mode, hand teleport) is ignored so nobody can derail the demo; only the Stop button works.
     /// Checked by XRGraphInput, GraphSelector, ConnectionFinder, DataDashboard,
     /// GraphViewMode and HandTeleport.
     /// </summary>
-    public static bool InputLocked { get; private set; }
+    public static bool InputLocked => tourLocked || StartPanel.BeforeStart;
+    private static bool tourLocked;
 
     private delegate string StepAction();
 
@@ -110,14 +111,14 @@ public class GuidedTour : MonoBehaviour
 
     private void OnDestroy()
     {
-        InputLocked = false;
+        tourLocked = false;
         if (caption != null) Destroy(caption.gameObject);
     }
 
     private void OnDisable()
     {
         StopTour();
-        InputLocked = false;
+        tourLocked = false;
     }
 
     public void StartTour()
@@ -145,7 +146,7 @@ public class GuidedTour : MonoBehaviour
     private IEnumerator Run()
     {
         IsRunning = true;
-        InputLocked = true;
+        tourLocked = true;
         PauseTeleporters();
         modeBefore = viewMode != null ? viewMode.Mode : GraphViewMode.ViewMode.TopRoutes;
         if (narrator != null) narrator.AutoNarration = false;
@@ -211,7 +212,7 @@ public class GuidedTour : MonoBehaviour
     private void Finish()
     {
         IsRunning = false;
-        InputLocked = false;
+        tourLocked = false;
         ResumeTeleporters();
         if (narrator != null)
         {
